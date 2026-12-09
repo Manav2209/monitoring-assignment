@@ -19,14 +19,18 @@ if (!url) {
 }
 
 const schema = readFileSync(schemaPath, "utf8");
-const statements = schema
+const withoutComments = schema
+  .split("\n")
+  .filter((line) => !line.trim().startsWith("--"))
+  .join("\n");
+const statements = withoutComments
   .split(";")
   .map((statement) => statement.trim())
-  .filter((statement) => statement.length > 0 && !statement.startsWith("--"));
+  .filter((statement) => statement.length > 0);
 
 const sql = neon(url);
 for (const statement of statements) {
-  await sql.query(statement);
+  await sql(statement);
 }
 
 console.log(`Applied ${statements.length} statement(s) from db/schema.sql`);

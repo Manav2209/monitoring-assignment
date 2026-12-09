@@ -218,11 +218,14 @@ Vercel CLI.
 # 1. Apply the schema
 cd functions/upload
 npm install
-DATABASE_URL="postgresql://..." npm run db:migrate
+# create functions/upload/.env with:
+#   DATABASE_URL=postgresql://...
+#   ALLOWED_ORIGINS=http://localhost:3000
+npm run db:migrate
 
 # 2. Exercise the exact Lambda pipeline locally (writes to the database)
-DATABASE_URL="postgresql://..." \
-  npm run invoke -- tests/fixtures/monitoring_checks_9d_seed101.csv
+npm run invoke -- tests/fixtures/monitoring_checks_9d_seed101.csv
+# → HTTP 201, cleanRows 4320, duplicatesRemoved 352
 
 # 3. Run the dashboard
 cd ../../web
@@ -232,6 +235,9 @@ npm install
 #   NEXT_PUBLIC_UPLOAD_URL=https://<function-url>
 npm run dev
 ```
+
+Re-running an upload returns the existing dataset (`reused: true`), because the
+function hashes the file and short-circuits on the SHA-256 unique key.
 
 Run the tests:
 
@@ -312,12 +318,18 @@ not exists`).
 - **Unit tests:** 33 tests over the five real fixtures; each asserts the exact
   raw/clean/duplicate counts, 96 checks per service-day, the 15-minute grid,
   normalised latency bounds and all quality counters.
+- **Local E2E (verified 2026-12-09 against Neon):** all five fixtures written
+  through the real handler code path — 4,320 / 5,760 / 6,720 / 10,080 / 14,400
+  stored rows, each with 100% grid coverage; re-uploading a fixture returned
+  `reused: true` and inserted nothing.
+- **Dashboard checks:** single-day filter on the 9-day file returned 480
+  readings; a two-day range returned 960; service + day returned 96 with
+  91.667% availability; the invalid filter returned the single `999` row with
+  its flag.
 - **Live E2E:** upload every fixture through the deployed Function URL and
   confirm the stored row counts and ranges.
 - **Incident cross-check:** detected incident clusters match the signal in
   `docs/dataset_incident_log.json`.
-- **Filter checks:** a single-day filter returns exactly that UTC day; range
-  boundaries are inclusive; invalid rows appear only in the logs.
 - **Negative checks:** missing headers, empty file, oversized file, duplicate
   upload (idempotent), and conflicting service names.
 
