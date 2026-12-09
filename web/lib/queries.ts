@@ -22,12 +22,85 @@ interface DatasetRow extends Omit<Dataset, "services"> {
   services: string | ServiceRef[];
 }
 
+export interface LogPage {
+  rows: CheckRecord[];
+  total: number;
+}
+
+export interface DashboardData {
+  overall: OverallStats;
+  services: ServiceStats[];
+  daily: DailyCell[];
+  statuses: StatusCount[];
+  failures: FailureRow[];
+  agents: string[];
+  logs: LogPage;
+}
+
+interface FailureJson {
+  serviceId: string;
+  serviceName: string;
+  checkedAt: string;
+  statusCode: number;
+}
+
+interface DashboardStatsJson {
+  overall: {
+    checks: number;
+    failures: number;
+    invalid: number;
+    p50: number | null;
+    p95: number | null;
+    p99: number | null;
+    firstCheck: string | null;
+    lastCheck: string | null;
+  };
+  services: ServiceStats[];
+  daily: DailyCell[];
+  statuses: StatusCount[];
+  failures: FailureJson[];
+  agents: string[];
+}
+
+interface CheckRowJson {
+  id: number | string;
+  serviceId: string;
+  serviceName: string;
+  checkedAt: string;
+  statusCode: number;
+  latencyMs: number | null;
+  agent: string | null;
+  region: string | null;
+  isFailure: boolean;
+  isValid: boolean;
+  flags: string[] | null;
+}
+
 const DATASET_COLUMNS = `
   id, filename, uploaded_at, range_start, range_end,
   raw_rows, clean_rows, duplicates_removed, rejected_rows, invalid_rows,
   missing_latency, negative_latency, normalized_timestamps, normalized_units,
   services
 `;
+
+/**
+ * Dataset rows are immutable, and every upload gets a new UUID. Caching them
+ * per server instance removes one Neon round trip from repeat dashboard views.
+ */
+const datasetCache = new Map<string, Dataset>();
+
+/**
+ * Dashboard responses are immutable for a given dataset + filter combination
+ * (uploads only ever insert new dataset ids). A short in-process cache makes
+ * toggling back and forth between the same window instant, which is exactly
+ * what happens while reviewing a dashboard.
+ */
+const dashboardCache = new Map<
+  string,
+  { data: DashboardData; expires: number }
+>();
+const DASHBOARD_CACHE_TTL_MS = 5 * 60 * 1000;
+const DASHBOARD_CACHE_LIMIT = 100;
 
 export async function getDatasets(): Promise<Dataset[]> {
   const rows = await query<DatasetRow>(
@@ -37,289 +110,295 @@ export async function getDatasets(): Promise<Dataset[]> {
 }
 
 export async function getDataset(id: string): Promise<Dataset | null> {
+  const cached = datasetCache.get(id);
+  if (cached !== undefined) return cached;
+
   const rows = await query<DatasetRow>(
     `select ${DATASET_COLUMNS} from datasets where id = $1`,
     [id],
   );
   const row = rows[0];
-  return row === undefined ? null : parseDataset(row);
+  if (row === undefined) return null;
+
+  const dataset = parseDataset(row);
+  datasetCache.set(id, dataset);
+  return dataset;
 }
 
-export async function getOverallStats(scope: Scope): Promise<OverallStats> {
-  const { sql, params } = buildWhere(scope);
-  const rows = await query<{
-    checks: number;
-    failures: number;
-    invalid: number;
-    p50: number | null;
-    p95: number | null;
-    p99: number | null;
-    first_check: string | Date | null;
-    last_check: string | Date | null;
-  }>(
-    `
-    select
-      (count(*) filter (where is_valid))::int as checks,
-      (count(*) filter (where is_valid and is_failure))::int as failures,
-      (count(*) filter (where not is_valid))::int as invalid,
-      (percentile_cont(0.5) within group (order by latency_ms)
-        filter (where is_valid and latency_ms is not null))::float8 as p50,
-      (percentile_cont(0.95) within group (order by latency_ms)
-        filter (where is_valid and latency_ms is not null))::float8 as p95,
-      (percentile_cont(0.99) within group (order by latency_ms)
-        filter (where is_valid and latency_ms is not null))::float8 as p99,
-      min(checked_at) as first_check,
-      max(checked_at) as last_check
-    from checks
-    where ${sql}
-    `,
-    params,
-  );
-
-  const row = rows[0];
-  return {
-    checks: Number(row?.checks ?? 0),
-    failures: Number(row?.failures ?? 0),
-    invalid: Number(row?.invalid ?? 0),
-    p50: nullableNumber(row?.p50),
-    p95: nullableNumber(row?.p95),
-    p99: nullableNumber(row?.p99),
-    firstCheck: toIso(row?.first_check),
-    lastCheck: toIso(row?.last_check),
-  };
-}
-
-export async function getServiceStats(scope: Scope): Promise<ServiceStats[]> {
-  const { sql, params } = buildWhere(scope);
-  const rows = await query<{
-    service_id: string;
-    service_name: string;
-    checks: number;
-    failures: number;
-    invalid: number;
-    p50: number | null;
-    p95: number | null;
-    p99: number | null;
-  }>(
-    `
-    select
-      service_id,
-      service_name,
-      (count(*) filter (where is_valid))::int as checks,
-      (count(*) filter (where is_valid and is_failure))::int as failures,
-      (count(*) filter (where not is_valid))::int as invalid,
-      (percentile_cont(0.5) within group (order by latency_ms)
-        filter (where is_valid and latency_ms is not null))::float8 as p50,
-      (percentile_cont(0.95) within group (order by latency_ms)
-        filter (where is_valid and latency_ms is not null))::float8 as p95,
-      (percentile_cont(0.99) within group (order by latency_ms)
-        filter (where is_valid and latency_ms is not null))::float8 as p99
-    from checks
-    where ${sql}
-    group by service_id, service_name
-    order by service_id
-    `,
-    params,
-  );
-
-  return rows.map((row) => ({
-    serviceId: row.service_id,
-    serviceName: row.service_name,
-    checks: Number(row.checks),
-    failures: Number(row.failures),
-    invalid: Number(row.invalid),
-    p50: nullableNumber(row.p50),
-    p95: nullableNumber(row.p95),
-    p99: nullableNumber(row.p99),
-  }));
-}
-
-export async function getDailyAvailability(scope: Scope): Promise<DailyCell[]> {
-  const { sql, params } = buildWhere(scope);
-  const rows = await query<{
-    service_id: string;
-    day: string;
-    checks: number;
-    failures: number;
-  }>(
-    `
-    select
-      service_id,
-      (checked_at at time zone 'UTC')::date::text as day,
-      (count(*) filter (where is_valid))::int as checks,
-      (count(*) filter (where is_valid and is_failure))::int as failures
-    from checks
-    where ${sql}
-    group by service_id, day
-    order by service_id, day
-    `,
-    params,
-  );
-
-  return rows.map((row) => ({
-    serviceId: row.service_id,
-    day: row.day,
-    checks: Number(row.checks),
-    failures: Number(row.failures),
-  }));
-}
-
-export async function getStatusBreakdown(scope: Scope): Promise<StatusCount[]> {
-  const { sql, params } = buildWhere(scope);
-  const rows = await query<{ status_code: number; count: number }>(
-    `
-    select status_code, (count(*))::int as count
-    from checks
-    where ${sql}
-    group by status_code
-    order by status_code
-    `,
-    params,
-  );
-
-  return rows.map((row) => ({
-    statusCode: Number(row.status_code),
-    count: Number(row.count),
-  }));
-}
-
-export async function getFailureRows(scope: Scope): Promise<FailureRow[]> {
-  const { sql, params } = buildWhere(scope);
-  const rows = await query<{
-    service_id: string;
-    service_name: string;
-    checked_at: string | Date;
-    status_code: number;
-  }>(
-    `
-    select service_id, service_name, checked_at, status_code
-    from checks
-    where ${sql} and is_valid and is_failure
-    order by service_id, checked_at
-    `,
-    params,
-  );
-
-  return rows.map((row) => ({
-    service_id: row.service_id,
-    service_name: row.service_name,
-    checked_at: toIso(row.checked_at) ?? "",
-    status_code: Number(row.status_code),
-  }));
-}
-
-export async function getAgentOptions(datasetId: string): Promise<string[]> {
-  const rows = await query<{ agent: string }>(
-    `
-    select distinct agent
-    from checks
-    where dataset_id = $1 and agent is not null
-    order by agent
-    `,
-    [datasetId],
-  );
-  return rows.map((row) => row.agent);
-}
-
-export interface LogPage {
-  rows: CheckRecord[];
-  total: number;
-}
-
-export async function getChecks(
+/**
+ * One query for the whole dashboard: overall stats, per-service stats, daily
+ * grid, status counts, failure rows and the current log page. The database is
+ * often far from the server, so collapsing eight round trips into one is the
+ * single biggest performance win.
+ */
+export async function getDashboardData(
   scope: Scope,
   filters: { result: ResultFilter; agent?: string | null },
-  page: number,
+  pageNumber: number,
   pageSize: number,
-): Promise<LogPage> {
-  const { sql, params } = buildWhere(scope, filters);
-  const safePage = Math.max(1, page);
-  const limit = pageSize;
-  const offset = (safePage - 1) * pageSize;
+): Promise<DashboardData> {
+  const cacheKey = [
+    scope.datasetId,
+    scope.from.toISOString(),
+    scope.to.toISOString(),
+    scope.serviceId ?? "",
+    filters.result,
+    filters.agent ?? "",
+    pageNumber,
+    pageSize,
+  ].join("|");
 
-  const countRows = await query<{ total: number }>(
-    `select (count(*))::int as total from checks where ${sql}`,
+  const cached = dashboardCache.get(cacheKey);
+  if (cached !== undefined && cached.expires > Date.now()) {
+    return cached.data;
+  }
+
+  const params: unknown[] = [
+    scope.datasetId,
+    scope.from.toISOString(),
+    scope.to.toISOString(),
+  ];
+
+  let scopedWhere = "dataset_id = $1 and checked_at >= $2 and checked_at < $3";
+  if (scope.serviceId) {
+    params.push(scope.serviceId);
+    scopedWhere += ` and service_id = $${params.length}`;
+  }
+
+  const logClauses: string[] = [];
+  if (filters.agent) {
+    params.push(filters.agent);
+    logClauses.push(`agent = $${params.length}`);
+  }
+  if (filters.result === "success") {
+    logClauses.push("is_valid and not is_failure");
+  } else if (filters.result === "failure") {
+    logClauses.push("is_valid and is_failure");
+  } else if (filters.result === "invalid") {
+    logClauses.push("not is_valid");
+  }
+  const logWhere =
+    logClauses.length === 0 ? "" : `where ${logClauses.join(" and ")}`;
+
+  const safePage = Math.max(1, pageNumber);
+  params.push(pageSize);
+  const limitIndex = params.length;
+  params.push((safePage - 1) * pageSize);
+  const offsetIndex = params.length;
+
+  const rows = await query<{
+    stats: DashboardStatsJson | string;
+    total: number;
+    rows: CheckRowJson[] | string;
+  }>(
+    `
+    with scoped as (
+      select *
+      from checks
+      where ${scopedWhere}
+    ),
+    log_scoped as (
+      select * from scoped
+      ${logWhere}
+    ),
+    stats as (
+      select json_build_object(
+        'overall', (
+          select json_build_object(
+            'checks', (count(*) filter (where is_valid))::int,
+            'failures', (count(*) filter (where is_valid and is_failure))::int,
+            'invalid', (count(*) filter (where not is_valid))::int,
+            'p50', (percentile_cont(0.5) within group (order by latency_ms)
+              filter (where is_valid and latency_ms is not null))::float8,
+            'p95', (percentile_cont(0.95) within group (order by latency_ms)
+              filter (where is_valid and latency_ms is not null))::float8,
+            'p99', (percentile_cont(0.99) within group (order by latency_ms)
+              filter (where is_valid and latency_ms is not null))::float8,
+            'firstCheck', to_char(
+              min(checked_at) at time zone 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS"Z"'
+            ),
+            'lastCheck', to_char(
+              max(checked_at) at time zone 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS"Z"'
+            )
+          )
+          from scoped
+        ),
+        'services', (
+          select coalesce(json_agg(s order by s."serviceId"), '[]'::json)
+          from (
+            select
+              service_id as "serviceId",
+              service_name as "serviceName",
+              (count(*) filter (where is_valid))::int as checks,
+              (count(*) filter (where is_valid and is_failure))::int as failures,
+              (count(*) filter (where not is_valid))::int as invalid,
+              (percentile_cont(0.5) within group (order by latency_ms)
+                filter (where is_valid and latency_ms is not null))::float8 as p50,
+              (percentile_cont(0.95) within group (order by latency_ms)
+                filter (where is_valid and latency_ms is not null))::float8 as p95,
+              (percentile_cont(0.99) within group (order by latency_ms)
+                filter (where is_valid and latency_ms is not null))::float8 as p99
+            from scoped
+            group by service_id, service_name
+          ) s
+        ),
+        'daily', (
+          select coalesce(json_agg(d order by d."serviceId", d.day), '[]'::json)
+          from (
+            select
+              service_id as "serviceId",
+              to_char((checked_at at time zone 'UTC')::date, 'YYYY-MM-DD') as day,
+              (count(*) filter (where is_valid))::int as checks,
+              (count(*) filter (where is_valid and is_failure))::int as failures
+            from scoped
+            group by service_id, day
+          ) d
+        ),
+        'statuses', (
+          select coalesce(json_agg(st order by st."statusCode"), '[]'::json)
+          from (
+            select status_code as "statusCode", (count(*))::int as count
+            from scoped
+            group by status_code
+          ) st
+        ),
+        'failures', (
+          select coalesce(
+            json_agg(f order by f."serviceId", f."checkedAt"),
+            '[]'::json
+          )
+          from (
+            select
+              service_id as "serviceId",
+              service_name as "serviceName",
+              to_char(
+                checked_at at time zone 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS"Z"'
+              ) as "checkedAt",
+              status_code as "statusCode"
+            from scoped
+            where is_valid and is_failure
+          ) f
+        ),
+        'agents', (
+          select coalesce(json_agg(a order by a), '[]'::json)
+          from (
+            select distinct agent as a
+            from scoped
+            where agent is not null
+          ) x
+        )
+      ) as payload
+    )
+    select
+      (select payload from stats) as stats,
+      (select (count(*))::int from log_scoped) as total,
+      coalesce(
+        (
+          select json_agg(p order by p."checkedAt" desc, p."serviceId" asc)
+          from (
+            select
+              id,
+              service_id as "serviceId",
+              service_name as "serviceName",
+              to_char(
+                checked_at at time zone 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS"Z"'
+              ) as "checkedAt",
+              status_code as "statusCode",
+              latency_ms as "latencyMs",
+              agent,
+              region,
+              is_failure as "isFailure",
+              is_valid as "isValid",
+              flags
+            from log_scoped
+            order by checked_at desc, service_id asc
+            limit $${limitIndex} offset $${offsetIndex}
+          ) p
+        ),
+        '[]'::json
+      ) as rows
+    `,
     params,
   );
 
-  const rows = await query<{
-    id: string | number;
-    service_id: string;
-    service_name: string;
-    checked_at: string | Date;
-    status_code: number;
-    latency_ms: number | null;
-    agent: string | null;
-    region: string | null;
-    is_failure: boolean;
-    is_valid: boolean;
-    flags: string[] | null;
-  }>(
-    `
-    select
-      id, service_id, service_name, checked_at, status_code, latency_ms,
-      agent, region, is_failure, is_valid, flags
-    from checks
-    where ${sql}
-    order by checked_at desc, service_id asc
-    limit $${params.length + 1} offset $${params.length + 2}
-    `,
-    [...params, limit, offset],
-  );
+  const payload = rows[0];
+  if (payload === undefined) {
+    throw new Error("Dashboard query returned no rows");
+  }
 
-  return {
-    total: Number(countRows[0]?.total ?? 0),
-    rows: rows.map((row) => ({
-      id: Number(row.id),
-      service_id: row.service_id,
-      service_name: row.service_name,
-      checked_at: toIso(row.checked_at) ?? "",
-      status_code: Number(row.status_code),
-      latency_ms: nullableNumber(row.latency_ms),
-      agent: row.agent,
-      region: row.region,
-      is_failure: Boolean(row.is_failure),
-      is_valid: Boolean(row.is_valid),
-      flags: row.flags ?? [],
+  const stats = asObject<DashboardStatsJson>(payload.stats);
+  const logRows = asObject<CheckRowJson[]>(payload.rows);
+
+  const data: DashboardData = {
+    overall: {
+      checks: Number(stats.overall?.checks ?? 0),
+      failures: Number(stats.overall?.failures ?? 0),
+      invalid: Number(stats.overall?.invalid ?? 0),
+      p50: nullableNumber(stats.overall?.p50),
+      p95: nullableNumber(stats.overall?.p95),
+      p99: nullableNumber(stats.overall?.p99),
+      firstCheck: stats.overall?.firstCheck ?? null,
+      lastCheck: stats.overall?.lastCheck ?? null,
+    },
+    services: (stats.services ?? []).map((service) => ({
+      serviceId: service.serviceId,
+      serviceName: service.serviceName,
+      checks: Number(service.checks),
+      failures: Number(service.failures),
+      invalid: Number(service.invalid),
+      p50: nullableNumber(service.p50),
+      p95: nullableNumber(service.p95),
+      p99: nullableNumber(service.p99),
     })),
+    daily: (stats.daily ?? []).map((cell) => ({
+      serviceId: cell.serviceId,
+      day: cell.day,
+      checks: Number(cell.checks),
+      failures: Number(cell.failures),
+    })),
+    statuses: (stats.statuses ?? []).map((status) => ({
+      statusCode: Number(status.statusCode),
+      count: Number(status.count),
+    })),
+    failures: (stats.failures ?? []).map((failure) => ({
+      service_id: failure.serviceId,
+      service_name: failure.serviceName,
+      checked_at: failure.checkedAt,
+      status_code: Number(failure.statusCode),
+    })),
+    agents: stats.agents ?? [],
+    logs: {
+      total: Number(payload.total ?? 0),
+      rows: logRows.map((row) => ({
+        id: Number(row.id),
+        service_id: row.serviceId,
+        service_name: row.serviceName,
+        checked_at: row.checkedAt,
+        status_code: Number(row.statusCode),
+        latency_ms: nullableNumber(row.latencyMs),
+        agent: row.agent,
+        region: row.region,
+        is_failure: Boolean(row.isFailure),
+        is_valid: Boolean(row.isValid),
+        flags: row.flags ?? [],
+      })),
+    },
   };
-}
 
-function buildWhere(
-  scope: Scope,
-  filters?: { result?: ResultFilter; agent?: string | null },
-): { sql: string; params: unknown[] } {
-  const params: unknown[] = [];
-  const clauses: string[] = [];
-
-  params.push(scope.datasetId);
-  clauses.push(`dataset_id = $${params.length}`);
-
-  params.push(scope.from.toISOString());
-  clauses.push(`checked_at >= $${params.length}`);
-
-  params.push(scope.to.toISOString());
-  clauses.push(`checked_at < $${params.length}`);
-
-  if (scope.serviceId) {
-    params.push(scope.serviceId);
-    clauses.push(`service_id = $${params.length}`);
+  if (dashboardCache.size >= DASHBOARD_CACHE_LIMIT) {
+    const oldest = dashboardCache.keys().next().value;
+    if (oldest !== undefined) dashboardCache.delete(oldest);
   }
+  dashboardCache.set(cacheKey, {
+    data,
+    expires: Date.now() + DASHBOARD_CACHE_TTL_MS,
+  });
 
-  if (filters?.agent) {
-    params.push(filters.agent);
-    clauses.push(`agent = $${params.length}`);
-  }
-
-  if (filters?.result === "success") {
-    clauses.push("is_valid and not is_failure");
-  } else if (filters?.result === "failure") {
-    clauses.push("is_valid and is_failure");
-  } else if (filters?.result === "invalid") {
-    clauses.push("not is_valid");
-  }
-
-  return { sql: clauses.join(" and "), params };
+  return data;
 }
 
 function parseDataset(row: DatasetRow): Dataset {
@@ -351,6 +430,10 @@ function toIso(value: string | Date | null | undefined): string | null {
   const date = new Date(normalized);
   if (Number.isNaN(date.getTime())) return value;
   return date.toISOString();
+}
+
+function asObject<T>(value: T | string): T {
+  return typeof value === "string" ? (JSON.parse(value) as T) : value;
 }
 
 function nullableNumber(value: unknown): number | null {

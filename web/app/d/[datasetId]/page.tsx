@@ -16,14 +16,8 @@ import {
   formatPercent,
 } from "@/lib/format";
 import {
-  getAgentOptions,
-  getChecks,
-  getDailyAvailability,
+  getDashboardData,
   getDataset,
-  getFailureRows,
-  getOverallStats,
-  getServiceStats,
-  getStatusBreakdown,
 } from "@/lib/queries";
 import type { Dataset } from "@/lib/types";
 
@@ -77,21 +71,14 @@ export default async function DashboardPage({
     serviceId: filters.service,
   };
 
-  const [overall, services, daily, statuses, failures, agents, logs] =
-    await Promise.all([
-      getOverallStats(scope),
-      getServiceStats(scope),
-      getDailyAvailability(scope),
-      getStatusBreakdown(scope),
-      getFailureRows(scope),
-      getAgentOptions(dataset.id),
-      getChecks(
-        scope,
-        { result: filters.result, agent: filters.agent },
-        filters.page,
-        LOG_PAGE_SIZE,
-      ),
-    ]);
+  const data = await getDashboardData(
+    scope,
+    { result: filters.result, agent: filters.agent },
+    filters.page,
+    LOG_PAGE_SIZE,
+  );
+
+  const { overall, services, daily, statuses, failures, agents, logs } = data;
 
   const incidents = clusterIncidents(failures);
   const availabilityValue =

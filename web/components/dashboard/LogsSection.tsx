@@ -8,6 +8,7 @@ import {
   statusTone,
 } from "@/lib/format";
 import type { CheckRecord, Dataset } from "@/lib/types";
+import { LogFilters } from "./LogFilters";
 
 export const LOG_PAGE_SIZE = 50;
 
@@ -81,85 +82,13 @@ export function LogsSection({
           </Link>
         </div>
 
-        <form method="get" action={base} className="mt-3 grid gap-3 md:grid-cols-6">
-          <input type="hidden" name="mode" value={filters.mode} />
-
-          {filters.mode === "day" ? (
-            <label className="md:col-span-2">
-              <span className="label">Day (UTC)</span>
-              <input
-                type="date"
-                name="date"
-                defaultValue={filters.date ?? ""}
-                className="input"
-              />
-            </label>
-          ) : (
-            <>
-              <label className="md:col-span-1">
-                <span className="label">From (UTC)</span>
-                <input
-                  type="date"
-                  name="from"
-                  defaultValue={filters.from ?? ""}
-                  className="input"
-                />
-              </label>
-              <label className="md:col-span-1">
-                <span className="label">To (UTC)</span>
-                <input
-                  type="date"
-                  name="to"
-                  defaultValue={filters.to ?? ""}
-                  className="input"
-                />
-              </label>
-            </>
-          )}
-
-          <label className={filters.mode === "day" ? "md:col-span-1" : "md:col-span-1"}>
-            <span className="label">Service</span>
-            <select name="service" defaultValue={filters.service ?? ""} className="input">
-              <option value="">All services</option>
-              {dataset.services.map((service) => (
-                <option key={service.serviceId} value={service.serviceId}>
-                  {service.serviceName}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className={filters.mode === "day" ? "md:col-span-1" : "md:col-span-1"}>
-            <span className="label">Result</span>
-            <select name="result" defaultValue={filters.result} className="input">
-              <option value="all">All readings</option>
-              <option value="success">Successful</option>
-              <option value="failure">Failed</option>
-              <option value="invalid">Invalid</option>
-            </select>
-          </label>
-
-          <label className={filters.mode === "day" ? "md:col-span-1" : "md:col-span-1"}>
-            <span className="label">Agent</span>
-            <select name="agent" defaultValue={filters.agent ?? ""} className="input">
-              <option value="">All agents</option>
-              {agents.map((agent) => (
-                <option key={agent} value={agent}>
-                  {agent}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="flex items-end gap-2">
-            <button type="submit" className="button-primary w-full">
-              Apply
-            </button>
-            <Link href={base} className="button-secondary">
-              Reset
-            </Link>
-          </div>
-        </form>
+        <LogFilters
+          key={`${filters.mode}-${filters.date}-${filters.from}-${filters.to}-${filters.service}-${filters.result}-${filters.agent}`}
+          base={base}
+          filters={filters}
+          services={dataset.services}
+          agents={agents}
+        />
       </div>
 
       <div className="overflow-x-auto">
