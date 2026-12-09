@@ -189,6 +189,23 @@ Design choices:
   (`export const dynamic = "force-dynamic"`) so a fresh upload is never served
   from a stale cache.
 
+### Performance
+
+- The stats, heatmap, status counts, failure rows, agent list and current log
+  page come from **one SQL statement** (JSON aggregation) instead of seven
+  round trips. The database is remote, so round trips dominate page time.
+- Dataset rows and dashboard responses are cached in-process. Dataset rows are
+  immutable and every upload gets a new id, so a short cache (5 minutes) is
+  safe; toggling back to a window you already viewed is instant.
+- Filter changes use client-side navigation (`router.push` inside
+  `useTransition`) rather than a full browser reload, and `loading.tsx` gives
+  an immediate skeleton on route changes.
+- The client bundle is ~103 kB shared JS with no chart library; the heatmap and
+  bars are CSS.
+- Local development is slower than production because the dev machine is far
+  from the Neon region. Deployed on Vercel in the same region as the database,
+  the network hop is ~10 ms rather than ~260 ms.
+
 ---
 
 ## Assumptions
