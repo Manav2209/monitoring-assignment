@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "npm --prefix web run dev",
     "build": "npm --prefix web run build",
-    "lint": "npm --prefix web run lint",
+    "typecheck": "npm --prefix functions/upload run typecheck && npm --prefix web run typecheck",
     "test": "npm --prefix functions/upload test",
     "test:watch": "npm --prefix functions/upload run test:watch",
     "db:migrate": "npm --prefix functions/upload run db:migrate",
