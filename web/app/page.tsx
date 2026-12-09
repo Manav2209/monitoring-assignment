@@ -1,9 +1,5 @@
-import { DatasetList } from "@/components/DatasetList";
+import { DeviceUploads } from "@/components/DeviceUploads";
 import { UploadForm } from "@/components/UploadForm";
-import { getDatasets } from "@/lib/queries";
-import type { Dataset } from "@/lib/types";
-
-export const dynamic = "force-dynamic";
 
 const QUALITY_ITEMS = [
   "Duplicate agent reports",
@@ -13,19 +9,7 @@ const QUALITY_ITEMS = [
   "Invalid status codes",
 ];
 
-export default async function HomePage() {
-  let datasets: Dataset[] = [];
-  let error: string | null = null;
-
-  try {
-    datasets = await getDatasets();
-  } catch (caught) {
-    error =
-      caught instanceof Error
-        ? caught.message
-        : "Could not read the database.";
-  }
-
+export default function HomePage() {
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:px-6 lg:px-8">
       <header className="flex items-center justify-between">
@@ -101,25 +85,15 @@ export default async function HomePage() {
       <section className="mt-10">
         <div className="mb-3 flex items-end justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Recent uploads</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Your uploads</h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Every upload is isolated; the dashboard can be reopened at any time.
+              Only this browser can see this list. The dataset itself is stored in
+              Postgres and can be reopened at any time.
             </p>
           </div>
         </div>
 
-        {error !== null ? (
-          <div className="card border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-            <p className="font-semibold">The database is not reachable.</p>
-            <p className="mt-1 text-amber-800">
-              Set <code className="rounded bg-amber-100 px-1 py-0.5">DATABASE_URL</code>{" "}
-              and apply <code className="rounded bg-amber-100 px-1 py-0.5">db/schema.sql</code>.
-            </p>
-            <p className="mt-2 break-all text-xs text-amber-700">{error}</p>
-          </div>
-        ) : (
-          <DatasetList datasets={datasets} />
-        )}
+        <DeviceUploads />
       </section>
 
       <section className="mt-10 grid gap-3 sm:grid-cols-4">

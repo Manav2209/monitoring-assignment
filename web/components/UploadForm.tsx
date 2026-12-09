@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { saveDeviceUpload } from "@/lib/deviceUploads";
 
 type UploadState =
   | { kind: "idle" }
@@ -65,7 +66,15 @@ export function UploadForm() {
 
       const payload = (await response.json().catch(() => null)) as
         | {
-            dataset?: { id: string; filename: string };
+            dataset?: {
+              id: string;
+              filename: string;
+              uploadedAt: string;
+              rangeStart: string;
+              rangeEnd: string;
+              cleanRows: number;
+              services?: { serviceId: string; serviceName: string }[];
+            };
             error?: { message?: string };
           }
         | null;
@@ -83,6 +92,16 @@ export function UploadForm() {
         setState({ kind: "error", message: "Upload succeeded but returned no dataset." });
         return;
       }
+
+      saveDeviceUpload({
+        id: payload.dataset.id,
+        filename: payload.dataset.filename,
+        uploadedAt: payload.dataset.uploadedAt ?? new Date().toISOString(),
+        rangeStart: payload.dataset.rangeStart ?? "",
+        rangeEnd: payload.dataset.rangeEnd ?? "",
+        cleanRows: payload.dataset.cleanRows ?? 0,
+        serviceCount: payload.dataset.services?.length ?? 0,
+      });
 
       setState({
         kind: "success",

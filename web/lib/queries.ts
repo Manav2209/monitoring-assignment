@@ -102,13 +102,6 @@ const dashboardCache = new Map<
 const DASHBOARD_CACHE_TTL_MS = 5 * 60 * 1000;
 const DASHBOARD_CACHE_LIMIT = 100;
 
-export async function getDatasets(): Promise<Dataset[]> {
-  const rows = await query<DatasetRow>(
-    `select ${DATASET_COLUMNS} from datasets order by uploaded_at desc`,
-  );
-  return rows.map(parseDataset);
-}
-
 export async function getDataset(id: string): Promise<Dataset | null> {
   const cached = datasetCache.get(id);
   if (cached !== undefined) return cached;

@@ -185,9 +185,9 @@ Design choices:
 - Times are UTC everywhere; date filters are UTC calendar days.
 - Availability is shown to three decimal places because the 99.9% threshold is
   the whole point.
-- The dashboard and upload pages are dynamically rendered
-  (`export const dynamic = "force-dynamic"`) so a fresh upload is never served
-  from a stale cache.
+- The dashboard is dynamically rendered (`export const dynamic = "force-dynamic"`)
+  so a fresh upload is never served from a stale cache. The landing page is
+  static; its upload list is read from `localStorage` on the client.
 
 ### Performance
 
@@ -206,6 +206,20 @@ Design choices:
   from the Neon region. Deployed on Vercel in the same region as the database,
   the network hop is ~10 ms rather than ~260 ms.
 
+### Visibility and scope
+
+- **No auth, accounts or multi-tenancy** — explicitly out of scope in the brief.
+  The server stores datasets anonymously.
+- The landing page's upload list is **device-local** (`localStorage`). A visitor
+  sees only the datasets they uploaded from that browser; other visitors get an
+  empty list.
+- **Dashboard links are random UUIDs, not access-controlled.** Anyone with a
+  link can view that dataset. Hiding the list is not a security boundary; true
+  privacy needs server-side ownership, which is auth/tenancy work.
+- The upload endpoint is public but capped (5 MB, 50k rows), validates the CSV,
+  and restricts CORS to configured origins. Those limit abuse; they do not
+  authenticate callers.
+
 ---
 
 ## Assumptions
@@ -218,7 +232,12 @@ Design choices:
 - **99.9% monthly target** is taken from the brief's example. The projected
   credit tiers are illustrative.
 - **Each upload is an independent dataset.** Uploads are not merged, and the
-  dashboard shows one dataset at a time with a history on the landing page.
+  dashboard shows one dataset at a time. The landing page remembers only the
+  uploads made from the current browser (`localStorage`), so visitors do not see
+  each other's filenames. The server has no owner/tenant concept.
+- **Dashboard URLs are unguessable, not access-controlled.** They contain a
+  random UUID; anyone who has the link can view the dataset. This is the
+  deliberate trade-off for not building auth or multi-tenancy.
 - **Latency is request latency**, so a failed check can still have a latency;
   nulls are excluded from percentiles rather than imputed.
 - **Free-tier only.** No auth, multi-tenancy or CI by design (explicitly out of
@@ -363,7 +382,9 @@ not exists`).
 - **Cross-agent agreement checks** — if two agents disagree on a status for the
   same check point, flag it for review instead of picking one.
 - **Authentication and rate limiting** on the public upload endpoint (out of
-  scope for this exercise, but the first production concern).
+  scope for this exercise, but the first production concern), with server-side
+  ownership so uploads are private across devices rather than only hidden from
+  the landing-page list.
 - **Playwright E2E tests** and visual regression coverage.
 - **Typed schema/migrations** (Drizzle) and partitioned `checks` for
   multi-year retention.
