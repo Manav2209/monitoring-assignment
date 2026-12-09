@@ -11,7 +11,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_ROWS = 50_000;
 const SLOT_MS = 15 * 60 * 1000;
 
-interface FunctionUrlEvent {
+export interface FunctionUrlEvent {
   version?: string;
   rawPath?: string;
   headers?: Record<string, string | undefined>;

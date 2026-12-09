@@ -11,7 +11,7 @@
     "build": "esbuild src/handler.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/handler.js",
     "invoke": "tsx scripts/invoke.ts",
     "db:migrate": "node scripts/migrate.mjs",
-    "deploy": "sam deploy"
+    "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",
@@ -21,6 +21,7 @@
     "@types/aws-lambda": "^8.10.145",
     "@types/node": "^22.10.2",
     "esbuild": "^0.24.2",
+    "jszip": "^3.10.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
