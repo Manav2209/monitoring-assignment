@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "build": "esbuild src/handler.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/handler.js",
     "invoke": "tsx scripts/invoke.ts",
-    "deploy": "npm run build && sam deploy"
+    "db:migrate": "node scripts/migrate.mjs",
+    "deploy": "sam deploy"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",
