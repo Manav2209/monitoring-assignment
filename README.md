@@ -1,14 +1,366 @@
-# SLA Monitoring Dashboard
+# SLA Lens — SLA monitoring dashboard
 
-A full-stack SLA monitoring dashboard that ingests messy multi-agent, multi-day
-health-check CSV logs, cleans them in a stateless serverless function, persists
-the result, and reports availability, incidents, latency and data quality.
+Upload messy multi-agent health-check CSVs, clean them in a stateless serverless
+function, persist the check points, and inspect SLA availability, incidents,
+latency and data quality in one dashboard.
 
-**Status:** under construction.
+**Live URLs** *(update after deployment)*
 
-- Upload UI + dashboard: Next.js (Vercel)
-- Processing: AWS Lambda (Function URL)
-- Storage: Neon Postgres
+| Piece | URL |
+| --- | --- |
+| Dashboard / upload UI | `TODO — Vercel URL` |
+| Upload function (AWS Lambda) | `TODO — Function URL` |
+| Database | Neon Postgres (private; no public dashboard URL) |
 
-The full README (architecture, data findings, assumptions, live URL and redeploy
-steps) is added as part of the final documentation commit.
+**Last verified live:** TODO (date and time, UTC). If the free-tier deployment
+ever goes away, follow [Deploy](#deploy) — it takes about five minutes.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  B[Browser] -->|POST text/csv + X-Filename| L[AWS Lambda<br/>Function URL]
+  L -->|parse · validate · clean · dedupe| L
+  L -->|one transaction| P[(Neon Postgres)]
+  B -->|HTTPS| V[Next.js on Vercel]
+  V -->|read-only SQL| P
+```
+
+- **Upload UI + dashboard:** Next.js 15 (App Router, React Server Components) on
+  Vercel. The upload page posts the raw CSV **directly to the Lambda Function
+  URL**; the dashboard queries Postgres in server components.
+- **Processing:** a standalone **AWS Lambda** function (`nodejs22.x`, native
+  handler — no Express, no container). It has no local state: the request body
+  is the only input, and the only output is a database transaction.
+- **Storage:** **Neon Postgres**. SQL is the right tool for date-range filtering,
+  percentiles, and grouped availability. Neon auto-resumes after idle suspend,
+  which keeps the live URL usable without manual intervention.
+
+### Why not the alternatives?
+
+- **Cloudflare Workers + D1** — the free plan has a 10 ms CPU limit per
+  invocation; parsing a 15k-row CSV is comfortably over that.
+- **Supabase** — free projects pause after a week of inactivity; that is a live
+  URL that stops working between review and demo.
+- **Firestore** — 20k writes/day free quota; the 30-day fixture alone is 14.4k
+  rows.
+- **A Next.js API route only** — technically serverless, but a dedicated Lambda
+  is unambiguous about satisfying the "real serverless function" requirement.
+- **Express on Lambda** — `serverless-http` adds a dependency and cold-start
+  weight for a single `POST` endpoint. The native handler is smaller and easier
+  to defend.
+
+---
+
+## Data findings
+
+The five provided CSVs are independent upload scenarios (9, 12, 14, 21 and 30
+days). Each is supposed to contain one check per service every 15 minutes for
+five services.
+
+| File | Range (UTC) | Raw rows | Clean check points | Duplicates removed | Failures | Availability |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `monitoring_checks_9d_seed101.csv` | 2025-05-08 → 05-16 | 4,672 | 4,320 | 352 | 41 | 99.051% |
+| `monitoring_checks_12d_seed505.csv` | 2025-04-10 → 04-21 | 6,230 | 5,760 | 470 | 77 | 98.663% |
+| `monitoring_checks_14d_seed202.csv` | 2025-05-19 → 06-01 | 7,269 | 6,720 | 549 | 105 | 98.438% |
+| `monitoring_checks_21d_seed303.csv` | 2025-04-03 → 04-23 | 10,904 | 10,080 | 824 | 124 | 98.770% |
+| `monitoring_checks_30d_seed404.csv` | 2025-04-06 → 05-05 | 15,577 | 14,400 | 1,177 | 182 | 98.736% |
+
+The invariant that proves the cleaning is correct:
+**`clean check points = days × 96 checks × 5 services`**.
+
+`docs/dataset_incident_log.json` is the assignment's incident hint. It was used
+only to cross-check detected incidents — never as application input and never
+hardcoded.
+
+### Issues found and how they are handled
+
+1. **Shuffled row order.** Rows are not chronological. Nothing in the pipeline
+   assumes ordering; output is sorted by `checked_at`.
+2. **Duplicate check points (~8.2% of rows).** Every `agent-2` row is a shadow
+   report of an `agent-1` row at the same `(service_id, timestamp)` with a
+   slightly different latency (median difference 7–9 ms, max 99 ms). There are
+   also ~7–25 exact same-agent duplicates per file. Raw rows exceed the
+   `days × 96 × 5` grid by 352 / 470 / 549 / 824 / 1,177 — exactly the duplicate
+   count. The pipeline groups by `(service_id, timestamp)` and keeps one reading:
+   **valid status → non-null latency → agent-1 → first in file order**.
+3. **A conflicting duplicate (14-day file).** The same check point is `999`
+   from agent-1 and `200` from agent-2. A naive "keep agent-1" rule would lose a
+   check; preferring a valid status keeps the `200` and preserves the 96/day
+   grid.
+4. **Mixed timestamp encodings.** ISO-8601 with `Z` (majority), **epoch
+   seconds** (~1.5%), and **ISO-8601 with a `+05:30` offset** (~0.7%). All are
+   normalised to UTC. A naive parser shifts or drops ~2% of checks and breaks
+   the 96/day invariant.
+5. **Mixed latency units.** ~20% of rows are in seconds and ~80% in
+   milliseconds. Everything is converted to `latency_ms`; skipping this makes
+   percentiles wrong by 1000×.
+6. **Missing latency.** 48–167 rows per file after dedupe (~1.2%). The row is
+   kept for availability; `latency_ms` is `NULL` and excluded from latency
+   percentiles, so blanks do not drag the average down.
+7. **Negative latency.** Exactly one row per file (−223 to −342 ms), always
+   status `200` — a sentinel/error. It is nulled and flagged.
+8. **Invalid status code `999`.** Exactly one row per file. It is not a real
+   HTTP status, so it is stored with `is_valid = false` and **excluded** from
+   availability rather than counted as downtime. It remains visible in the logs
+   with an `invalid status` flag.
+9. **Incidents are bursts, not single checks.** `500/502/503` failures cluster
+   in outage windows (with latency spikes up to ~3 s on the affected service),
+   mixed with isolated background failures. The provided incident windows are
+   approximate: some failures fall outside them, and some windows contain gaps.
+   Incident detection is therefore data-driven; see the clustering rule below.
+10. **No hardcodable date range.** Every file starts and ends on a different
+    date. The range is derived from the upload and used to build the dashboard
+    defaults.
+11. **Consistent but unhelpful dimensions.** `region` is always `ap-south-1`
+    and `service_id ↔ service_name` is 1:1. The schema stores both, but the app
+    does not pretend region is a useful comparison axis.
+
+After cleaning, every file is **complete**: exactly 96 checks per service per
+UTC day, no off-grid timestamps, no gaps.
+
+---
+
+## Cleaning rules (implemented in `functions/upload/src/clean.ts`)
+
+| Rule | Handling |
+| --- | --- |
+| Duplicate `(service_id, checked_at)` | Keep one reading: valid status → non-null latency → agent-1 → first in file order |
+| Timestamps | ISO `Z`, ISO offsets, epoch seconds/milliseconds → UTC; missing zone treated as UTC |
+| Latency units | `ms`, `s`, `sec`, `second(s)` → milliseconds |
+| Blank / non-numeric latency | `NULL` + `missing_latency` / `invalid_latency` flag |
+| Negative latency | `NULL` + `negative_latency` flag |
+| Status outside 100–599 (`999`) | `is_valid = false` + flag; not counted as downtime |
+| 2xx vs everything else | `2xx` success; `3xx/4xx/5xx` failure |
+| Unusable row (no service id/name, bad timestamp) | Dropped and counted as `rejected_rows` |
+| Service id mapped to two names | Whole upload rejected (`SERVICE_NAME_CONFLICT`) |
+| Missing required headers | Whole upload rejected (`MISSING_COLUMNS`) |
+| Re-upload of the same file | SHA-256 match returns the existing dataset (idempotent) |
+
+**Availability** = valid successful checks ÷ valid checks. Coverage validates
+the expected 15-minute grid and is surfaced on the dashboard.
+
+**Incidents** = failing checks for one service, sorted by time, clustered when
+the gap between consecutive failures is at most 30 minutes (one missed 15-minute
+slot). An incident's duration is first failure → last failure + 15 minutes.
+Observed downtime is failed checks × 15 minutes. The 30-minute merge keeps an
+intermittent outage together while separating unrelated blips.
+
+**Credit tiers** are illustrative and derived from window availability:
+≥ 99.9% → 0%, ≥ 99.0% → 10%, ≥ 95.0% → 25%, < 95.0% → 100%. This is a
+dashboard projection, not a billing statement.
+
+---
+
+## Dashboard
+
+One page per dataset. The stats section is collapsible (state persisted in
+`localStorage`) and contains:
+
+1. **KPI cards** — availability vs 99.9%, failed checks and observed downtime,
+   incident count and longest incident, p50/p95/p99 latency, invalid readings,
+   projected credit tier.
+2. **Per-service table** — availability bar, checks, failures, downtime,
+   incidents, p95/p99, sorted worst-first.
+3. **Daily availability heatmap** — one cell per service per UTC day.
+4. **Status-code breakdown** — including the invalid `999` reading, clearly
+   labelled.
+5. **Incident list** — start/end, duration, failed checks, status codes.
+6. **Data-quality panel** — raw → clean rows, duplicates removed, invalid rows,
+   missing/negative latency, normalised timestamps and units, rejected rows,
+   grid coverage.
+
+Below it, the **logs view** filters by a **single UTC day** or an inclusive
+**date range**, plus service, result and agent. It shows timestamp, service,
+status, normalised latency, agent, region and flags, with pagination. Filters
+live in URL parameters, so a filtered view can be shared or bookmarked.
+
+Design choices:
+
+- Stats follow the **date range and service** filter. Result/agent filters apply
+  to the logs only, so selecting "failed" cannot make availability look like
+  100%.
+- Times are UTC everywhere; date filters are UTC calendar days.
+- Availability is shown to three decimal places because the 99.9% threshold is
+  the whole point.
+- The dashboard and upload pages are dynamically rendered
+  (`export const dynamic = "force-dynamic"`) so a fresh upload is never served
+  from a stale cache.
+
+---
+
+## Assumptions
+
+- **Availability = 2xx / valid checks.** A health check that returns 4xx/5xx is
+  downtime; `999` is an invalid sensor reading, not downtime.
+- **One check point per service per timestamp.** `agent-2` rows are redundant
+  observations, not independent checks.
+- **UTC reporting.** All date filters and displayed timestamps are UTC.
+- **99.9% monthly target** is taken from the brief's example. The projected
+  credit tiers are illustrative.
+- **Each upload is an independent dataset.** Uploads are not merged, and the
+  dashboard shows one dataset at a time with a history on the landing page.
+- **Latency is request latency**, so a failed check can still have a latency;
+  nulls are excluded from percentiles rather than imputed.
+- **Free-tier only.** No auth, multi-tenancy or CI by design (explicitly out of
+  scope).
+
+---
+
+## Local development
+
+Prerequisites: Node.js 22, a Neon database, and (for deployment) the AWS CLI and
+Vercel CLI.
+
+```bash
+# 1. Apply the schema
+cd functions/upload
+npm install
+DATABASE_URL="postgresql://..." npm run db:migrate
+
+# 2. Exercise the exact Lambda pipeline locally (writes to the database)
+DATABASE_URL="postgresql://..." \
+  npm run invoke -- tests/fixtures/monitoring_checks_9d_seed101.csv
+
+# 3. Run the dashboard
+cd ../../web
+npm install
+# web/.env.local:
+#   DATABASE_URL=postgresql://...
+#   NEXT_PUBLIC_UPLOAD_URL=https://<function-url>
+npm run dev
+```
+
+Run the tests:
+
+```bash
+npm test            # from the repository root, or functions/upload
+```
+
+The fixture tests assert the clean-count invariant, the 96/day grid, dedupe
+behaviour, timestamp/unit normalisation, invalid status handling and upload
+validation.
+
+---
+
+## Deploy
+
+Everything runs on free tiers. The deploy is three independent pieces.
+
+### 1. Neon
+
+1. Create a Neon project and copy the connection string.
+2. Apply the schema:
+   ```bash
+   cd functions/upload
+   DATABASE_URL="postgresql://..." npm run db:migrate
+   ```
+
+### 2. AWS Lambda
+
+```bash
+cd functions/upload
+npm install
+
+DATABASE_URL="postgresql://..." \
+ALLOWED_ORIGINS="https://<your-app>.vercel.app,http://localhost:3000" \
+AWS_REGION="ap-south-1" \
+npm run deploy
+```
+
+`scripts/deploy.mjs` (AWS CLI, no SAM/Docker required) builds a single-file
+bundle, creates the IAM role if needed, creates or updates the function, enables
+a public Function URL, and prints the URL. The function uses `nodejs22.x`,
+512 MB, a 60-second timeout, and stores `DATABASE_URL` / `ALLOWED_ORIGINS` in
+environment variables.
+
+### 3. Vercel
+
+Set the project root to `web/`, then add environment variables:
+
+- `DATABASE_URL` — the Neon connection string
+- `NEXT_PUBLIC_UPLOAD_URL` — the Lambda Function URL from step 2
+
+Deploy with the dashboard or:
+
+```bash
+cd web
+vercel --prod
+```
+
+After the first Vercel deploy, update `ALLOWED_ORIGINS` on the Lambda function to
+the final production origin (re-run the deploy command or
+`aws lambda update-function-configuration`).
+
+### Redeploy on demand
+
+```bash
+npm run db:migrate     # idempotent schema
+npm run deploy:fn      # rebuild + update Lambda
+npm run deploy:web     # Vercel production deploy
+```
+
+The schema is safe to re-run (`create table if not exists` / `create index if
+not exists`).
+
+---
+
+## Verification
+
+- **Unit tests:** 33 tests over the five real fixtures; each asserts the exact
+  raw/clean/duplicate counts, 96 checks per service-day, the 15-minute grid,
+  normalised latency bounds and all quality counters.
+- **Live E2E:** upload every fixture through the deployed Function URL and
+  confirm the stored row counts and ranges.
+- **Incident cross-check:** detected incident clusters match the signal in
+  `docs/dataset_incident_log.json`.
+- **Filter checks:** a single-day filter returns exactly that UTC day; range
+  boundaries are inclusive; invalid rows appear only in the logs.
+- **Negative checks:** missing headers, empty file, oversized file, duplicate
+  upload (idempotent), and conflicting service names.
+
+---
+
+## What I would do differently with more time
+
+- **Streaming / background ingestion** for much larger files (S3 → Lambda →
+  job table) instead of a single 5 MB synchronous request.
+- **A real incidents table** written at ingest time, with acknowledgement and
+  alerting, instead of clustering on read.
+- **Time-weighted SLA** and explicit counting of missing checks (expected
+  denominator) rather than only present checks.
+- **Cross-agent agreement checks** — if two agents disagree on a status for the
+  same check point, flag it for review instead of picking one.
+- **Authentication and rate limiting** on the public upload endpoint (out of
+  scope for this exercise, but the first production concern).
+- **Playwright E2E tests** and visual regression coverage.
+- **Typed schema/migrations** (Drizzle) and partitioned `checks` for
+  multi-year retention.
+- **Compression** (gzip the CSV on the wire) and a resumable upload UI.
+
+---
+
+## Repository layout
+
+```
+.
+├─ web/                       Next.js 15 app (Vercel)
+│  ├─ app/                    upload page, dashboard page
+│  ├─ components/             upload form, stats and logs components
+│  └─ lib/                    Neon client, SQL queries, filters, formatting
+├─ functions/upload/          standalone AWS Lambda
+│  ├─ src/clean.ts            pure parse → normalise → validate → dedupe
+│  ├─ src/handler.ts          Function URL entry (payload 2.0)
+│  ├─ src/store.ts            transactional persistence
+│  ├─ tests/                  Vitest fixtures (the five real CSVs)
+│  └─ scripts/                migrate, local invoke, AWS CLI deploy
+├─ db/schema.sql              Postgres schema
+├─ docs/dataset_incident_log.json
+└─ README.md
+```
+
+Commit history is incremental: scaffold, cleaning pipeline, fixture tests,
+schema, handler, deploy tooling, web scaffold, upload screen, stats, logs, docs,
+verification.
