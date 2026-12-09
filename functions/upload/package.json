@@ -9,6 +9,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "build": "esbuild src/handler.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/handler.js",
+    "package": "node scripts/package.mjs",
     "invoke": "node --env-file-if-exists=.env --import tsx scripts/invoke.ts",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "deploy": "node --env-file-if-exists=.env scripts/deploy.mjs"
