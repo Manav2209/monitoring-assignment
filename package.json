@@ -1,0 +1,16 @@
+{
+  "name": "sla-monitoring-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SLA monitoring dashboard for messy multi-agent, multi-day health-check logs",
+  "scripts": {
+    "dev": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "lint": "npm --prefix web run lint",
+    "test": "npm --prefix functions/upload test",
+    "test:watch": "npm --prefix functions/upload run test:watch",
+    "db:push": "npm --prefix web run db:push",
+    "deploy:fn": "npm --prefix functions/upload run deploy",
+    "deploy:web": "npm --prefix web run deploy"
+  }
+}
