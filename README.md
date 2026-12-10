@@ -8,16 +8,19 @@ latency and data quality in one dashboard.
 
 | Piece | URL |
 | --- | --- |
-| Dashboard / upload UI | `TODO — Vercel deployment` |
+| Dashboard / upload UI | **https://sla.manv.blog** |
 | Upload function (AWS Lambda) | `https://i45kb2rapbbkd5yjvdkrrhtf4q0ybxgx.lambda-url.ap-south-1.on.aws/` |
 | Database | Neon Postgres (private; no public dashboard URL) |
 
 **Repository:** https://github.com/Manav2209/monitoring-assignment
 
-**Last verified live:** 2026-12-10 — the Lambda function URL answered `GET`,
-`OPTIONS` (CORS) and `POST` (idempotent fixture + a fresh 201 insert). The
-dashboard is still pending the Vercel deployment. If the free-tier deployment
-ever goes away, follow [Deploy](#deploy) — it takes about five minutes.
+**Last verified live:** 2026-12-10 — the dashboard at **https://sla.manv.blog**
+rendered from live Neon data; a CSV was uploaded from the browser on that domain,
+stored through the Lambda (`201`) and opened on the new dashboard. The Function
+URL also answered `GET`, `OPTIONS` (CORS for `https://sla.manv.blog`) and `POST`,
+and the upload rate limit returned `429` after 10 requests. If the free-tier
+deployment ever goes away, follow [Deploy](#deploy) — it takes about five
+minutes.
 
 ---
 
@@ -331,7 +334,7 @@ cd functions/upload
 npm install
 
 DATABASE_URL="postgresql://..." \
-ALLOWED_ORIGINS="https://<your-app>.vercel.app,http://localhost:3000" \
+ALLOWED_ORIGINS="https://sla.manv.blog,https://monitoring-assignment.vercel.app,http://localhost:3000" \
 AWS_REGION="ap-south-1" \
 npm run deploy
 ```
@@ -357,8 +360,9 @@ vercel --prod
 ```
 
 After the first Vercel deploy, update `ALLOWED_ORIGINS` on the Lambda function to
-the final production origin (re-run the deploy command or
-`aws lambda update-function-configuration`).
+the final production origin (for this deployment:
+`https://sla.manv.blog` plus the default Vercel URL). Re-run the deploy command or
+`aws lambda update-function-configuration`.
 
 ### Redeploy on demand
 
@@ -390,8 +394,10 @@ not exists`).
   readings; a two-day range returned 960; service + day returned 96 with
   91.667% availability; the invalid filter returned the single `999` row with
   its flag.
-- **Live E2E:** upload every fixture through the deployed Function URL and
-  confirm the stored row counts and ranges.
+- **Live E2E:** a CSV uploaded from the browser on https://sla.manv.blog went
+  through the deployed Lambda into Neon and opened the new dataset dashboard;
+  re-uploading the 9-day fixture returned `reused: true`. All five fixtures were
+  also exercised through the same handler path locally with exact row counts.
 - **Incident cross-check:** detected incident clusters match the signal in
   `docs/dataset_incident_log.json`.
 - **Rate limit:** 11 rapid `POST`s from one IP → the 11th returns `429` with
