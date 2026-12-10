@@ -2,7 +2,25 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileText,
+  Loader2,
+  Upload,
+  X,
+} from "lucide-react";
 import { saveDeviceUpload } from "@/lib/deviceUploads";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 
 type UploadState =
   | { kind: "idle" }
@@ -20,7 +38,7 @@ export function UploadForm() {
   const [state, setState] = useState<UploadState>({ kind: "idle" });
 
   const uploadUrl = process.env.NEXT_PUBLIC_UPLOAD_URL;
-  const disabled = state.kind === "uploading";
+  const busy = state.kind === "uploading";
 
   function choose(nextFile: File | null) {
     if (nextFile === null) return;
@@ -39,6 +57,12 @@ export function UploadForm() {
 
     setFile(nextFile);
     setState({ kind: "idle" });
+  }
+
+  function clearFile() {
+    setFile(null);
+    setState({ kind: "idle" });
+    if (inputRef.current) inputRef.current.value = "";
   }
 
   async function submit() {
@@ -123,95 +147,121 @@ export function UploadForm() {
   }
 
   return (
-    <div className="card p-5 sm:p-6">
-      <div
-        onDragOver={(event) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(event) => {
-          event.preventDefault();
-          setDragging(false);
-          choose(event.dataTransfer.files?.[0] ?? null);
-        }}
-        className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition ${
-          dragging
-            ? "border-indigo-400 bg-indigo-50"
-            : "border-slate-300 bg-slate-50/60"
-        }`}
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          className="h-9 w-9 text-slate-400"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 16.5v1.25A2.25 2.25 0 0 0 6.25 20h11.5A2.25 2.25 0 0 0 20 17.75V16.5"
-          />
-        </svg>
-
-        <p className="mt-3 text-sm font-medium text-slate-700">
-          {file === null ? "Drop a monitoring CSV here" : file.name}
-        </p>
-        <p className="mt-1 text-xs text-slate-500">
-          {file === null
-            ? "or choose a file — up to 5 MB"
-            : `${(file.size / 1024).toFixed(1)} KB selected`}
-        </p>
-
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".csv,text/csv"
-          className="sr-only"
-          onChange={(event) => choose(event.target.files?.[0] ?? null)}
-        />
-
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            className="button-secondary"
-            onClick={() => inputRef.current?.click()}
-            disabled={disabled}
-          >
-            Choose file
-          </button>
-          <button
-            type="button"
-            className="button-primary"
-            onClick={submit}
-            disabled={file === null || disabled}
-          >
-            {state.kind === "uploading" ? "Cleaning…" : "Upload & clean"}
-          </button>
+    <Card>
+      <CardHeader>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">Upload a monitoring CSV</CardTitle>
+            <CardDescription>
+              One row per check. The function cleans the file before it is stored.
+            </CardDescription>
+          </div>
+          <Badge variant="secondary">CSV</Badge>
         </div>
-      </div>
-
-      {state.kind === "error" ? (
-        <p
-          role="alert"
-          className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            choose(event.dataTransfer.files?.[0] ?? null);
+          }}
+          className={`flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center transition ${
+            dragging
+              ? "border-primary bg-muted/60"
+              : "border-border bg-muted/30 hover:border-muted-foreground/40"
+          }`}
         >
-          {state.message}
-        </p>
-      ) : null}
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-background text-muted-foreground shadow-sm ring-1 ring-border">
+            <Upload className="h-4 w-4" />
+          </span>
 
-      {state.kind === "success" ? (
-        <p className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-          Cleaned <strong>{state.filename}</strong>. Opening the dashboard…
-        </p>
-      ) : null}
+          {file === null ? (
+            <>
+              <p className="mt-3 text-sm font-medium">Drop a CSV here</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                or choose a file — maximum 5 MB
+              </p>
+            </>
+          ) : (
+            <div className="mt-3 flex w-full max-w-md items-center gap-3 rounded-md border bg-background p-3 text-left shadow-sm">
+              <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{file.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {(file.size / 1024).toFixed(1)} KB
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                onClick={clearFile}
+                disabled={busy}
+                aria-label="Remove file"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          )}
 
-      <p className="mt-3 text-xs text-slate-500">
-        The raw CSV is sent to the deployed Lambda function, cleaned, and stored in
-        Postgres. Nothing is written to disk here.
-      </p>
-    </div>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="sr-only"
+            onChange={(event) => choose(event.target.files?.[0] ?? null)}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => inputRef.current?.click()}
+              disabled={busy}
+            >
+              Choose file
+            </Button>
+            <Button type="button" onClick={submit} disabled={file === null || busy}>
+              {busy ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Cleaning…
+                </>
+              ) : (
+                "Upload & clean"
+              )}
+            </Button>
+          </div>
+        </div>
+
+        {state.kind === "error" ? (
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{state.message}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        {state.kind === "success" ? (
+          <Alert className="border-emerald-200 bg-emerald-50 text-emerald-800">
+            <CheckCircle2 className="h-4 w-4" />
+            <AlertDescription className="text-emerald-800">
+              Cleaned <strong>{state.filename}</strong>. Opening the dashboard…
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <p className="text-xs leading-5 text-muted-foreground">
+          The raw CSV is sent directly to the deployed Lambda function. Only the
+          dashboard link is remembered on this device.
+        </p>
+      </CardContent>
+    </Card>
   );
 }

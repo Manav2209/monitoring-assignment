@@ -2,19 +2,37 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ArrowRight, FileText } from "lucide-react";
 import {
   clearDeviceUploads,
   readDeviceUploads,
   type DeviceUpload,
 } from "@/lib/deviceUploads";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 function daysBetween(start: string, end: string): number {
   return Math.max(
     1,
-    Math.round(
-      (new Date(end).getTime() - new Date(start).getTime()) / 86_400_000,
-    ) + 1,
+    Math.round((new Date(end).getTime() - new Date(start).getTime()) / 86_400_000) +
+      1,
   );
 }
 
@@ -27,76 +45,108 @@ export function DeviceUploads() {
 
   if (uploads === null) {
     return (
-      <div className="card animate-pulse p-6">
-        <div className="h-4 w-40 rounded bg-slate-200" />
-        <div className="mt-3 h-3 w-72 max-w-full rounded bg-slate-100" />
-      </div>
+      <Card>
+        <CardContent className="space-y-3 pt-6">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </CardContent>
+      </Card>
     );
   }
 
   if (uploads.length === 0) {
     return (
-      <div className="card p-6 text-sm text-slate-600">
-        <p className="font-medium text-slate-800">No uploads on this device yet</p>
-        <p className="mt-1">
-          Upload a CSV above. It will be stored in Postgres, and this browser will
-          remember the dashboard link — other visitors will not see it.
-        </p>
-      </div>
+      <Card>
+        <CardContent className="flex items-start gap-3 pt-6 text-sm text-muted-foreground">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted text-muted-foreground">
+            <FileText className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="font-medium text-foreground">No uploads on this device</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Upload a CSV above. This browser will remember the dashboard link;
+              other visitors will not see it.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
     );
   }
 
   return (
-    <div className="card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3">
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-800">
-            Uploads on this device
-          </h3>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Stored in this browser only. The dashboard data itself lives in Postgres.
-          </p>
+          <CardTitle className="text-base">Uploaded datasets</CardTitle>
+          <CardDescription>
+            Stored in this browser only. The data lives in Postgres.
+          </CardDescription>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-500">
-            {uploads.length} {uploads.length === 1 ? "dataset" : "datasets"}
-          </span>
-          <button
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary">{uploads.length}</Badge>
+          <Button
             type="button"
-            className="text-xs font-medium text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
+            variant="ghost"
+            size="sm"
             onClick={() => {
               clearDeviceUploads();
               setUploads([]);
             }}
           >
-            Clear list
-          </button>
+            Clear
+          </Button>
         </div>
-      </div>
-
-      <ul className="divide-y divide-slate-100">
-        {uploads.map((upload) => (
-          <li
-            key={upload.id}
-            className="flex flex-wrap items-center gap-3 px-5 py-3.5"
-          >
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-900">
-                {upload.filename}
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {formatDate(upload.rangeStart)} → {formatDate(upload.rangeEnd)} ·{" "}
-                {daysBetween(upload.rangeStart, upload.rangeEnd)} days ·{" "}
-                {formatNumber(upload.cleanRows)} checks · {upload.serviceCount}{" "}
-                services · uploaded {formatDateTime(upload.uploadedAt)}
-              </p>
-            </div>
-            <Link href={`/d/${upload.id}`} className="button-secondary shrink-0">
-              Open dashboard
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
+      </CardHeader>
+      <CardContent className="px-0 pb-0">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="pl-6">Dataset</TableHead>
+              <TableHead>Range</TableHead>
+              <TableHead className="text-right">Checks</TableHead>
+              <TableHead className="text-right">Services</TableHead>
+              <TableHead>Uploaded</TableHead>
+              <TableHead className="pr-6 text-right"> </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {uploads.map((upload, index) => (
+              <TableRow key={upload.id}>
+                <TableCell className="pl-6">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{upload.filename}</span>
+                    {index === 0 ? <Badge variant="secondary">latest</Badge> : null}
+                  </div>
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                  {formatDate(upload.rangeStart)} → {formatDate(upload.rangeEnd)}
+                  <span className="ml-1 text-xs">
+                    ({daysBetween(upload.rangeStart, upload.rangeEnd)}d)
+                  </span>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatNumber(upload.cleanRows)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {upload.serviceCount}
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                  {formatDateTime(upload.uploadedAt)}
+                </TableCell>
+                <TableCell className="pr-6 text-right">
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href={`/d/${upload.id}`}>
+                      Open
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
   );
 }

@@ -1,3 +1,12 @@
+import type { ReactNode } from "react";
+import {
+  Ban,
+  CheckCircle2,
+  Clock3,
+  Percent,
+  TriangleAlert,
+  XCircle,
+} from "lucide-react";
 import {
   availabilityTone,
   creditTier,
@@ -7,6 +16,33 @@ import {
   formatPercent,
 } from "@/lib/format";
 import type { Incident } from "@/lib/types";
+import { Badge } from "@/components/ui/badge";
+
+function MetricCell({
+  icon,
+  label,
+  value,
+  hint,
+  footer,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: ReactNode;
+  hint: string;
+  footer: string;
+}) {
+  return (
+    <div className="rounded-lg border bg-background p-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-medium text-muted-foreground">{label}</p>
+        <span className="text-muted-foreground">{icon}</span>
+      </div>
+      <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+      <p className="mt-2 text-xs text-muted-foreground/80">{footer}</p>
+    </div>
+  );
+}
 
 export function KpiGrid({
   checks,
@@ -30,6 +66,7 @@ export function KpiGrid({
   invalid: number;
 }) {
   const tone = availabilityTone(availabilityValue);
+  const noData = checks === 0;
   const credit = creditTier(availabilityValue);
   const longest = incidents.reduce(
     (max, incident) => Math.max(max, incident.durationMinutes),
@@ -37,90 +74,83 @@ export function KpiGrid({
   );
 
   return (
-    <div className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-3">
-      <div className={`rounded-xl border p-4 ${tone.bg}`}>
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          Availability
+    <div className="grid gap-3 p-6 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="rounded-lg border bg-background p-4">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-medium text-muted-foreground">Availability</p>
+          <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
+        </div>
+        <p className={`mt-2 text-3xl font-semibold tracking-tight tabular-nums ${noData ? "text-muted-foreground" : tone.text}`}>
+          {noData ? "—" : formatPercent(availabilityValue)}
         </p>
-        <p className={`mt-1 text-3xl font-semibold tabular-nums ${tone.text}`}>
-          {checks === 0 ? "—" : formatPercent(availabilityValue)}
-        </p>
-        <p className={`mt-1 text-xs font-medium ${tone.text}`}>{tone.label}</p>
-        <p className="mt-2 text-xs text-slate-500">
-          {formatNumber(checks)} valid checks in this window
+        <div className="mt-1.5">
+          <Badge
+            variant="outline"
+            className={`font-normal ${noData ? "text-muted-foreground" : `${tone.bg} ${tone.text}`}`}
+          >
+            {noData ? "no data" : tone.label}
+          </Badge>
+        </div>
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+          <div
+            className={`h-full rounded-full ${tone.bar}`}
+            style={{
+              width: `${Math.max(availabilityValue * 100, checks === 0 ? 0 : 2)}%`,
+            }}
+          />
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {formatNumber(checks)} valid checks · 99.9% target
         </p>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          Failed checks
-        </p>
-        <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">
-          {formatNumber(failures)}
-        </p>
-        <p className="mt-1 text-xs text-slate-500">
-          ≈ {formatDuration(downtimeMinutes)} of observed downtime
-        </p>
-        <p className="mt-2 text-xs text-slate-500">
-          {checks === 0 ? "—" : formatPercent(failures / checks, 2)} of valid checks
-        </p>
-      </div>
+      <MetricCell
+        icon={<XCircle className="h-4 w-4" />}
+        label="Failed checks"
+        value={formatNumber(failures)}
+        hint={`≈ ${formatDuration(downtimeMinutes)} of observed downtime`}
+        footer={
+          checks === 0
+            ? "No checks in this window"
+            : `${formatPercent(failures / checks, 2)} of valid checks`
+        }
+      />
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          Incidents
-        </p>
-        <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">
-          {formatNumber(incidents.length)}
-        </p>
-        <p className="mt-1 text-xs text-slate-500">
-          {incidents.length === 0
+      <MetricCell
+        icon={<TriangleAlert className="h-4 w-4" />}
+        label="Incidents"
+        value={formatNumber(incidents.length)}
+        hint={
+          incidents.length === 0
             ? "No clustered failures"
-            : `Longest ${formatDuration(longest)}`}
-        </p>
-        <p className="mt-2 text-xs text-slate-500">
-          Failures within 30 min are merged
-        </p>
-      </div>
+            : `Longest ${formatDuration(longest)}`
+        }
+        footer="2+ failed checks within 30 minutes"
+      />
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          Latency
-        </p>
-        <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">
-          {formatMs(p95)}
-        </p>
-        <p className="mt-1 text-xs text-slate-500">p95 response time</p>
-        <p className="mt-2 text-xs text-slate-500">
-          p50 {formatMs(p50)} · p99 {formatMs(p99)}
-        </p>
-      </div>
+      <MetricCell
+        icon={<Clock3 className="h-4 w-4" />}
+        label="Latency"
+        value={formatMs(p95)}
+        hint="p95 response time"
+        footer={`p50 ${formatMs(p50)} · p99 ${formatMs(p99)}`}
+      />
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          Invalid readings
-        </p>
-        <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">
-          {formatNumber(invalid)}
-        </p>
-        <p className="mt-1 text-xs text-slate-500">Excluded from availability</p>
-        <p className="mt-2 text-xs text-slate-500">
-          Kept visible in the logs with a flag
-        </p>
-      </div>
+      <MetricCell
+        icon={<Ban className="h-4 w-4" />}
+        label="Invalid readings"
+        value={formatNumber(invalid)}
+        hint="Excluded from availability"
+        footer="Visible in the logs with a flag"
+      />
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          Projected credit
-        </p>
-        <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">
-          {credit}%
-        </p>
-        <p className="mt-1 text-xs text-slate-500">Illustrative SLA tier</p>
-        <p className="mt-2 text-xs text-slate-500">
-          Based on window availability, not a billing statement
-        </p>
-      </div>
+      <MetricCell
+        icon={<Percent className="h-4 w-4" />}
+        label="Projected credit"
+        value={noData ? "—" : `${credit}%`}
+        hint="Illustrative SLA tier"
+        footer="Window-based, not a billing statement"
+      />
     </div>
   );
 }

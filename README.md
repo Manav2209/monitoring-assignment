@@ -144,9 +144,11 @@ the expected 15-minute grid and is surfaced on the dashboard.
 
 **Incidents** = failing checks for one service, sorted by time, clustered when
 the gap between consecutive failures is at most 30 minutes (one missed 15-minute
-slot). An incident's duration is first failure → last failure + 15 minutes.
-Observed downtime is failed checks × 15 minutes. The 30-minute merge keeps an
-intermittent outage together while separating unrelated blips.
+slot). A cluster must contain **at least two failed checks** to count as an
+incident; isolated single failures remain in the failed-check count and are
+visible in the logs. An incident's duration is first failure → last failure + 15
+minutes. Observed downtime is failed checks × 15 minutes. The 30-minute merge
+keeps an intermittent outage together while separating unrelated blips.
 
 **Credit tiers** are illustrative and derived from window availability:
 ≥ 99.9% → 0%, ≥ 99.0% → 10%, ≥ 95.0% → 25%, < 95.0% → 100%. This is a

@@ -7,6 +7,23 @@ import {
   formatPercent,
 } from "@/lib/format";
 import type { Incident, ServiceStats } from "@/lib/types";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+function initials(serviceName: string): string {
+  const parts = serviceName.split(/[\s-_]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+  }
+  return serviceName.slice(0, 2).toUpperCase();
+}
 
 export function ServiceTable({
   services,
@@ -31,82 +48,105 @@ export function ServiceTable({
     );
 
   return (
-    <div className="border-t border-slate-200">
-      <div className="flex items-center justify-between px-5 pt-5">
-        <h3 className="text-sm font-semibold text-slate-900">Service availability</h3>
-        <span className="text-xs text-slate-500">worst first</span>
+    <div className="border-t">
+      <div className="px-6 pb-3 pt-5">
+        <h3 className="text-sm font-semibold tracking-tight">Service availability</h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Bar is window availability; the tick marks the 99.9% target. Worst first.
+        </p>
       </div>
 
-      <div className="overflow-x-auto px-2 pb-2">
-        <table className="w-full min-w-[820px] border-collapse text-left text-sm">
-          <thead>
-            <tr className="text-[11px] uppercase tracking-wide text-slate-500">
-              <th className="px-3 py-2 font-semibold">Service</th>
-              <th className="px-3 py-2 font-semibold">Availability</th>
-              <th className="px-3 py-2 text-right font-semibold">Checks</th>
-              <th className="px-3 py-2 text-right font-semibold">Failures</th>
-              <th className="px-3 py-2 text-right font-semibold">Downtime</th>
-              <th className="px-3 py-2 text-right font-semibold">Incidents</th>
-              <th className="px-3 py-2 text-right font-semibold">p95</th>
-              <th className="px-3 py-2 text-right font-semibold">p99</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {rows.map((row) => {
-              const tone = availabilityTone(row.availability);
-              return (
-                <tr key={row.serviceId} className="align-middle">
-                  <td className="px-3 py-3">
-                    <p className="font-medium text-slate-900">{row.serviceName}</p>
-                    <p className="text-xs text-slate-500">{row.serviceId}</p>
-                  </td>
-                  <td className="px-3 py-3">
-                    <div className="flex items-center gap-2">
-                      <div className="h-2 w-36 overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full rounded-full ${tone.bar}`}
-                          style={{
-                            width: `${Math.max(row.availability * 100, row.checks === 0 ? 0 : 2)}%`,
-                          }}
-                        />
-                      </div>
-                      <span className={`text-sm font-semibold tabular-nums ${tone.text}`}>
-                        {row.checks === 0 ? "—" : formatPercent(row.availability)}
-                      </span>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-6">Service</TableHead>
+            <TableHead>Availability</TableHead>
+            <TableHead className="text-right">Checks</TableHead>
+            <TableHead className="text-right">Failures</TableHead>
+            <TableHead className="text-right">Downtime</TableHead>
+            <TableHead className="text-right">Incidents</TableHead>
+            <TableHead className="text-right">p95</TableHead>
+            <TableHead className="pr-6 text-right">p99</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => {
+            const tone = availabilityTone(row.availability);
+            return (
+              <TableRow key={row.serviceId}>
+                <TableCell className="pl-6">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border bg-muted text-[10px] font-semibold text-muted-foreground">
+                      {initials(row.serviceName)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{row.serviceName}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {row.serviceId}
+                      </p>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-500">{tone.label}</p>
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-slate-700">
-                    {formatNumber(row.checks)}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-slate-700">
-                    {formatNumber(row.failures)}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-slate-700">
-                    {formatDuration(row.downtime)}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-slate-700">
-                    {row.incidentCount}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-slate-700">
-                    {formatMs(row.p95)}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-slate-700">
-                    {formatMs(row.p99)}
-                  </td>
-                </tr>
-              );
-            })}
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="px-3 py-8 text-center text-sm text-slate-500">
-                  No checks match the current filters.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-2.5">
+                    <div className="relative h-2 w-28 overflow-visible rounded-full bg-muted">
+                      <div
+                        className={`h-full rounded-full ${tone.bar}`}
+                        style={{
+                          width: `${Math.max(row.availability * 100, row.checks === 0 ? 0 : 2)}%`,
+                        }}
+                      />
+                      <span
+                        className="absolute -top-1 h-4 w-px bg-muted-foreground/50"
+                        style={{ left: "99.9%" }}
+                        title="99.9% target"
+                      />
+                    </div>
+                    <span className="text-sm font-medium tabular-nums">
+                      {row.checks === 0 ? "—" : formatPercent(row.availability)}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className={`font-normal ${
+                        row.checks === 0
+                          ? "text-muted-foreground"
+                          : `${tone.bg} ${tone.text}`
+                      }`}
+                    >
+                      {row.checks === 0 ? "no data" : tone.label}
+                    </Badge>
+                  </div>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatNumber(row.checks)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatNumber(row.failures)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">
+                  {formatDuration(row.downtime)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {row.incidentCount}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground whitespace-nowrap">
+                  {formatMs(row.p95)}
+                </TableCell>
+                <TableCell className="pr-6 text-right tabular-nums text-muted-foreground whitespace-nowrap">
+                  {formatMs(row.p99)}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+          {rows.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                No checks match the current filters.
+              </TableCell>
+            </TableRow>
+          ) : null}
+        </TableBody>
+      </Table>
     </div>
   );
 }

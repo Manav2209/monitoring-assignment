@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { LOG_PAGE_SIZE } from "@/lib/constants";
 import {
   flagLabel,
@@ -10,6 +11,16 @@ import {
   statusTone,
 } from "@/lib/format";
 import type { CheckRecord, ResultFilter } from "@/lib/types";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 export function LogsTable({
   base,
@@ -97,118 +108,115 @@ export function LogsTable({
 
   return (
     <>
-      <div className="overflow-x-auto" aria-busy={pending}>
-        <table
-          className={`w-full min-w-[900px] border-collapse text-left text-sm transition-opacity ${
-            pending ? "opacity-50" : ""
-          }`}
-        >
-          <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-4 py-2.5 font-semibold">Timestamp (UTC)</th>
-              <th className="px-4 py-2.5 font-semibold">Service</th>
-              <th className="px-4 py-2.5 font-semibold">Status</th>
-              <th className="px-4 py-2.5 text-right font-semibold">Latency</th>
-              <th className="px-4 py-2.5 font-semibold">Agent</th>
-              <th className="px-4 py-2.5 font-semibold">Region</th>
-              <th className="px-4 py-2.5 font-semibold">Flags</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
+      <div className={`border-t ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="pl-6">Timestamp (UTC)</TableHead>
+              <TableHead>Service</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Latency</TableHead>
+              <TableHead>Agent</TableHead>
+              <TableHead>Region</TableHead>
+              <TableHead className="pr-6">Flags</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((row) => (
-              <tr
-                key={row.id}
-                className={row.is_valid ? "hover:bg-slate-50/70" : "bg-slate-50/80"}
-              >
-                <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-600">
+              <TableRow key={row.id}>
+                <TableCell className="whitespace-nowrap pl-6 font-mono text-xs text-muted-foreground">
                   {formatDateTime(row.checked_at)}
-                </td>
-                <td className="px-4 py-2.5">
-                  <p className="font-medium text-slate-900">{row.service_name}</p>
-                  <p className="text-[11px] text-slate-500">{row.service_id}</p>
-                </td>
-                <td className="px-4 py-2.5">
-                  <span
-                    className={`inline-flex rounded border px-1.5 py-0.5 font-mono text-[11px] ${statusTone(row.status_code, row.is_valid)}`}
+                </TableCell>
+                <TableCell>
+                  <p className="font-medium">{row.service_name}</p>
+                  <p className="text-xs text-muted-foreground">{row.service_id}</p>
+                </TableCell>
+                <TableCell>
+                  <Badge
+                    variant="outline"
+                    className={`font-mono font-normal ${statusTone(row.status_code, row.is_valid)}`}
                   >
                     {row.status_code}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-slate-700">
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">
                   {formatMs(row.latency_ms)}
-                </td>
-                <td className="px-4 py-2.5 text-xs text-slate-600">
+                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">
                   {row.agent ?? "—"}
-                </td>
-                <td className="px-4 py-2.5 text-xs text-slate-600">
+                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">
                   {row.region ?? "—"}
-                </td>
-                <td className="px-4 py-2.5">
+                </TableCell>
+                <TableCell className="pr-6">
                   {row.flags.length === 0 ? (
-                    <span className="text-xs text-slate-400">—</span>
+                    <span className="text-xs text-muted-foreground/50">—</span>
                   ) : (
                     <span className="flex flex-wrap gap-1">
                       {row.flags.map((flag) => (
-                        <span
+                        <Badge
                           key={flag}
-                          className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600"
+                          variant="secondary"
+                          className="px-1.5 py-0 text-[10px] font-normal"
                         >
                           {flagLabel(flag)}
-                        </span>
+                        </Badge>
                       ))}
                     </span>
                   )}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
 
             {rows.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-12 text-center">
-                  <p className="text-sm font-medium text-slate-700">
-                    No readings match these filters.
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
+              <TableRow>
+                <TableCell colSpan={7} className="py-14 text-center">
+                  <p className="text-sm font-medium">No readings match these filters.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
                     Try a wider date range or clear the service/result filters.
                   </p>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ) : null}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
 
       {error !== null ? (
-        <p className="border-t border-rose-200 bg-rose-50 px-5 py-2 text-xs text-rose-700">
+        <p className="border-t border-destructive/20 bg-destructive/5 px-6 py-2 text-xs text-destructive">
           {error}
         </p>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3">
-        <p className="text-xs text-slate-500">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t px-6 py-3">
+        <p className="text-xs text-muted-foreground">
           Showing {formatNumber(first)}–{formatNumber(last)} of {formatNumber(total)}
         </p>
 
         <div className="flex items-center gap-2">
-          <button
+          <Button
             type="button"
-            className="button-secondary disabled:cursor-not-allowed disabled:opacity-50"
+            variant="outline"
+            size="sm"
             onClick={() => goToPage(safePage - 1)}
             disabled={pending || safePage <= 1}
           >
+            <ArrowLeft className="h-3.5 w-3.5" />
             Previous
-          </button>
-          <span className="text-xs tabular-nums text-slate-500">
-            Page {safePage} / {pageCount}
+          </Button>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {safePage} / {pageCount}
           </span>
-          <button
+          <Button
             type="button"
-            className="button-secondary disabled:cursor-not-allowed disabled:opacity-50"
+            variant="outline"
+            size="sm"
             onClick={() => goToPage(safePage + 1)}
             disabled={pending || safePage >= pageCount}
           >
             {pending ? "Loading…" : "Next"}
-          </button>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
         </div>
       </div>
     </>

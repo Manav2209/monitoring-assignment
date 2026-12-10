@@ -1,6 +1,14 @@
 import { buildQuery, type ParsedDashboardFilters } from "@/lib/filters";
 import { formatDate, formatNumber } from "@/lib/format";
 import type { CheckRecord, Dataset } from "@/lib/types";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { LogFilters } from "./LogFilters";
 import { LogsTable } from "./LogsTable";
 import { ModeTabs } from "./ModeTabs";
@@ -36,24 +44,23 @@ export function LogsSection({
   const filterKey = `${filters.mode}-${filters.date}-${filters.from}-${filters.to}-${filters.service}-${filters.result}-${filters.agent}`;
 
   return (
-    <section className="card mt-6 overflow-hidden">
-      <div className="border-b border-slate-200 px-5 py-4">
-        <div className="flex flex-wrap items-end justify-between gap-2">
+    <Card>
+      <CardHeader className="border-b pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Check logs</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <CardTitle className="text-base">Check logs</CardTitle>
+            <CardDescription>
               {formatNumber(total)} matching readings · times are UTC · stats above use
               the date range and service filter only.
-            </p>
+            </CardDescription>
           </div>
-          <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-500">
-            filtered
-          </span>
+          <Badge variant="secondary">filtered</Badge>
         </div>
+      </CardHeader>
 
+      <CardContent className="space-y-4 pt-4">
         <ModeTabs mode={filters.mode} dayHref={dayHref} rangeHref={rangeHref} />
         <PrefetchModes urls={[dayHref, rangeHref]} />
-
         <LogFilters
           key={filterKey}
           base={base}
@@ -61,7 +68,7 @@ export function LogsSection({
           services={dataset.services}
           agents={agents}
         />
-      </div>
+      </CardContent>
 
       <LogsTable
         key={filterKey}
@@ -77,7 +84,7 @@ export function LogsSection({
         initialTotal={total}
         initialPage={filters.page}
       />
-    </section>
+    </Card>
   );
 }
 

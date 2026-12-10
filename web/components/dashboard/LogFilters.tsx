@@ -2,9 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
+import { RotateCcw } from "lucide-react";
 import type { ParsedDashboardFilters } from "@/lib/filters";
 import type { ServiceRef } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export function LogFilters({
   base,
@@ -19,21 +30,30 @@ export function LogFilters({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [service, setService] = useState(filters.service ?? "all");
+  const [result, setResult] = useState(filters.result);
+  const [agent, setAgent] = useState(filters.agent ?? "all");
+  const [date, setDate] = useState(filters.date ?? "");
+  const [from, setFrom] = useState(filters.from ?? "");
+  const [to, setTo] = useState(filters.to ?? "");
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formData = new FormData(event.currentTarget);
+
     const params = new URLSearchParams();
     params.set("mode", filters.mode);
 
-    for (const key of ["date", "from", "to", "service", "result", "agent"]) {
-      const value = formData.get(key);
-      if (typeof value === "string" && value.trim() !== "" && value !== "all") {
-        params.set(key, value);
-      }
+    if (filters.mode === "day") {
+      if (date) params.set("date", date);
+    } else {
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
     }
 
-    // Reset to page 1 on any filter change; the server clamps out-of-range pages.
+    if (service !== "all") params.set("service", service);
+    if (result !== "all") params.set("result", result);
+    if (agent !== "all") params.set("agent", agent);
+
     startTransition(() => {
       router.push(`${base}?${params.toString()}`);
     });
@@ -41,92 +61,107 @@ export function LogFilters({
 
   return (
     <form
-      method="get"
-      action={base}
       onSubmit={submit}
       aria-busy={isPending}
-      className="mt-3 grid gap-3 md:grid-cols-6"
+      className="grid gap-3 rounded-lg border bg-muted/30 p-4 md:grid-cols-2 lg:grid-cols-6"
     >
-      <input type="hidden" name="mode" value={filters.mode} />
-
       {filters.mode === "day" ? (
-        <label className="md:col-span-2">
-          <span className="label">Day (UTC)</span>
-          <input
+        <div className="lg:col-span-2">
+          <Label htmlFor="filter-date" className="mb-1.5 block text-xs text-muted-foreground">
+            Day (UTC)
+          </Label>
+          <Input
+            id="filter-date"
             type="date"
-            name="date"
-            defaultValue={filters.date ?? ""}
-            className="input"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
           />
-        </label>
+        </div>
       ) : (
         <>
-          <label className="md:col-span-1">
-            <span className="label">From (UTC)</span>
-            <input
+          <div>
+            <Label htmlFor="filter-from" className="mb-1.5 block text-xs text-muted-foreground">
+              From (UTC)
+            </Label>
+            <Input
+              id="filter-from"
               type="date"
-              name="from"
-              defaultValue={filters.from ?? ""}
-              className="input"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
             />
-          </label>
-          <label className="md:col-span-1">
-            <span className="label">To (UTC)</span>
-            <input
+          </div>
+          <div>
+            <Label htmlFor="filter-to" className="mb-1.5 block text-xs text-muted-foreground">
+              To (UTC)
+            </Label>
+            <Input
+              id="filter-to"
               type="date"
-              name="to"
-              defaultValue={filters.to ?? ""}
-              className="input"
+              value={to}
+              onChange={(event) => setTo(event.target.value)}
             />
-          </label>
+          </div>
         </>
       )}
 
-      <label>
-        <span className="label">Service</span>
-        <select name="service" defaultValue={filters.service ?? ""} className="input">
-          <option value="">All services</option>
-          {services.map((service) => (
-            <option key={service.serviceId} value={service.serviceId}>
-              {service.serviceName}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div>
+        <Label className="mb-1.5 block text-xs text-muted-foreground">Service</Label>
+        <Select value={service} onValueChange={setService}>
+          <SelectTrigger>
+            <SelectValue placeholder="All services" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All services</SelectItem>
+            {services.map((entry) => (
+              <SelectItem key={entry.serviceId} value={entry.serviceId}>
+                {entry.serviceName}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
-      <label>
-        <span className="label">Result</span>
-        <select name="result" defaultValue={filters.result} className="input">
-          <option value="all">All readings</option>
-          <option value="success">Successful</option>
-          <option value="failure">Failed</option>
-          <option value="invalid">Invalid</option>
-        </select>
-      </label>
+      <div>
+        <Label className="mb-1.5 block text-xs text-muted-foreground">Result</Label>
+        <Select value={result} onValueChange={(value) => setResult(value as typeof result)}>
+          <SelectTrigger>
+            <SelectValue placeholder="All readings" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All readings</SelectItem>
+            <SelectItem value="success">Successful</SelectItem>
+            <SelectItem value="failure">Failed</SelectItem>
+            <SelectItem value="invalid">Invalid</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
 
-      <label>
-        <span className="label">Agent</span>
-        <select name="agent" defaultValue={filters.agent ?? ""} className="input">
-          <option value="">All agents</option>
-          {agents.map((agent) => (
-            <option key={agent} value={agent}>
-              {agent}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div>
+        <Label className="mb-1.5 block text-xs text-muted-foreground">Agent</Label>
+        <Select value={agent} onValueChange={setAgent}>
+          <SelectTrigger>
+            <SelectValue placeholder="All agents" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All agents</SelectItem>
+            {agents.map((entry) => (
+              <SelectItem key={entry} value={entry}>
+                {entry}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
       <div className="flex items-end gap-2">
-        <button
-          type="submit"
-          className="button-primary w-full"
-          disabled={isPending}
-        >
+        <Button type="submit" className="w-full" disabled={isPending}>
           {isPending ? "Loading…" : "Apply"}
-        </button>
-        <Link href={base} className="button-secondary" aria-disabled={isPending}>
-          Reset
-        </Link>
+        </Button>
+        <Button type="button" variant="outline" size="icon" asChild>
+          <Link href={base} aria-label="Reset filters">
+            <RotateCcw className="h-4 w-4" />
+          </Link>
+        </Button>
       </div>
     </form>
   );

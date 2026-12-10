@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useLinkStatus } from "next/link";
+import { cn } from "@/lib/utils";
 
 function PendingDot() {
   const { pending } = useLinkStatus();
@@ -23,17 +24,31 @@ export function ModeTabs({
   dayHref: string;
   rangeHref: string;
 }) {
-  const active = "rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white";
-  const idle =
-    "rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50";
-
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-2">
-      <Link href={dayHref} prefetch={true} className={mode === "day" ? active : idle}>
+    <div className="inline-flex items-center rounded-lg bg-muted p-1">
+      <Link
+        href={dayHref}
+        prefetch={true}
+        className={cn(
+          "rounded-md px-3 py-1 text-sm font-medium transition-colors",
+          mode === "day"
+            ? "bg-background text-foreground shadow-sm"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
         Single day
         <PendingDot />
       </Link>
-      <Link href={rangeHref} prefetch={true} className={mode === "range" ? active : idle}>
+      <Link
+        href={rangeHref}
+        prefetch={true}
+        className={cn(
+          "rounded-md px-3 py-1 text-sm font-medium transition-colors",
+          mode === "range"
+            ? "bg-background text-foreground shadow-sm"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
         Date range
         <PendingDot />
       </Link>

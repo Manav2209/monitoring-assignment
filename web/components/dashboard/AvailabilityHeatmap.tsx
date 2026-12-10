@@ -6,11 +6,11 @@ const TONES = [
   { label: "≥ 99.0%", className: "bg-amber-400" },
   { label: "≥ 95.0%", className: "bg-orange-500" },
   { label: "< 95.0%", className: "bg-rose-500" },
-  { label: "no data", className: "bg-slate-200" },
+  { label: "no data", className: "bg-muted" },
 ];
 
 function cellTone(cell: DailyCell | undefined): string {
-  if (cell === undefined || cell.checks === 0) return "bg-slate-200";
+  if (cell === undefined || cell.checks === 0) return "bg-muted";
   const value = (cell.checks - cell.failures) / cell.checks;
   if (value >= 0.999) return "bg-emerald-500";
   if (value >= 0.99) return "bg-amber-400";
@@ -32,18 +32,18 @@ export function AvailabilityHeatmap({
   );
 
   return (
-    <div className="border-t border-slate-200 px-5 py-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
+    <div className="border-t px-6 py-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">Daily availability</h3>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <h3 className="text-sm font-semibold tracking-tight">Daily availability</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             One cell per service per UTC day; hover for the exact figure.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
           {TONES.map((tone) => (
             <span key={tone.label} className="inline-flex items-center gap-1.5">
-              <span className={`h-3 w-3 rounded-sm ${tone.className}`} />
+              <span className={`h-2.5 w-2.5 rounded-[3px] ${tone.className}`} />
               {tone.label}
             </span>
           ))}
@@ -52,18 +52,18 @@ export function AvailabilityHeatmap({
 
       <div className="mt-4 overflow-x-auto pb-1">
         <div
-          className="grid min-w-[640px] items-center gap-1"
+          className="grid min-w-[680px] items-center gap-1"
           style={{
             gridTemplateColumns: `150px repeat(${Math.max(days.length, 1)}, minmax(18px, 1fr))`,
           }}
         >
-          <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+          <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
             Service
           </div>
           {days.map((day) => (
             <div
               key={day}
-              className="text-center text-[10px] tabular-nums text-slate-400"
+              className="text-center text-[9px] tabular-nums text-muted-foreground"
               title={day}
             >
               {day.slice(8)}
@@ -72,7 +72,10 @@ export function AvailabilityHeatmap({
 
           {services.map((service) => (
             <div key={service.serviceId} className="contents">
-              <div className="truncate pr-2 text-xs text-slate-600" title={service.serviceId}>
+              <div
+                className="truncate pr-2 text-xs font-medium text-muted-foreground"
+                title={service.serviceId}
+              >
                 {service.serviceName}
               </div>
               {days.map((day) => {
@@ -84,7 +87,7 @@ export function AvailabilityHeatmap({
                 return (
                   <div
                     key={`${service.serviceId}-${day}`}
-                    className={`h-6 w-full rounded-sm ${cellTone(cell)}`}
+                    className={`h-6 w-full rounded-[4px] ring-1 ring-inset ring-background transition hover:ring-2 hover:ring-muted-foreground/40 ${cellTone(cell)}`}
                     title={
                       cell === undefined || value === null
                         ? `${service.serviceName} · ${day} · no data`
@@ -97,6 +100,11 @@ export function AvailabilityHeatmap({
           ))}
         </div>
       </div>
+
+      <p className="mt-2 text-[11px] text-muted-foreground">
+        {services.length} {services.length === 1 ? "service" : "services"} ·{" "}
+        {days.length} {days.length === 1 ? "day" : "days"} · UTC
+      </p>
     </div>
   );
 }

@@ -2,14 +2,16 @@ import type { FailureRow, Incident } from "./types";
 
 const SLOT_MINUTES = 15;
 const MERGE_GAP_MINUTES = 30;
+const MIN_FAILURES = 2;
 
 /**
  * Group failing checks into incidents.
  *
- * Background noise produces isolated failures; real outages produce runs.
- * Failures separated by at most one missed 15-minute slot (30 minutes) are
- * treated as the same incident, which matches the intermittent failure bursts
- * in the provided datasets while keeping unrelated blips separate.
+ * Background noise produces isolated single failures; a real outage produces a
+ * sustained run. Failures separated by at most one missed 15-minute slot
+ * (30 minutes) are treated as the same incident. A cluster must contain at
+ * least two failed checks to count; isolated blips remain in the failure count
+ * and are visible in the logs.
  */
 export function clusterIncidents(rows: FailureRow[]): Incident[] {
   const byService = new Map<string, FailureRow[]>();
@@ -34,7 +36,10 @@ export function clusterIncidents(rows: FailureRow[]): Incident[] {
     let current: FailureRow[] = [];
 
     const flush = () => {
-      if (current.length === 0) return;
+      if (current.length < MIN_FAILURES) {
+        current = [];
+        return;
+      }
       const start = new Date(current[0]!.checked_at).getTime();
       const lastFailure = new Date(current[current.length - 1]!.checked_at).getTime();
       const end = lastFailure + SLOT_MINUTES * 60_000;
