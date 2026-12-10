@@ -3,13 +3,24 @@ import { cleanCsv } from "./clean";
 import { CsvValidationError } from "./types";
 import {
   type ApiDataset,
+  consumeUploadRateLimit,
   findDatasetByHash,
   insertDataset,
+  type RateLimitDecision,
 } from "./store";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_ROWS = 50_000;
 const SLOT_MS = 15 * 60 * 1000;
+const RATE_LIMIT_MAX = parsePositiveInt(process.env.RATE_LIMIT_MAX, 10);
+const GLOBAL_RATE_LIMIT_MAX = parsePositiveInt(
+  process.env.GLOBAL_RATE_LIMIT_MAX,
+  100,
+);
+const RATE_LIMIT_WINDOW_SECONDS = parsePositiveInt(
+  process.env.RATE_LIMIT_WINDOW_SECONDS,
+  900,
+);
 
 export interface FunctionUrlEvent {
   version?: string;
@@ -18,7 +29,7 @@ export interface FunctionUrlEvent {
   body?: string | null;
   isBase64Encoded?: boolean;
   requestContext?: {
-    http?: { method?: string; path?: string };
+    http?: { method?: string; path?: string; sourceIp?: string };
   };
 }
 
@@ -91,6 +102,44 @@ export async function handler(
     );
   }
 
+  let rateLimit: RateLimitDecision | null = null;
+  try {
+    rateLimit = await consumeUploadRateLimit(
+      event.requestContext?.http?.sourceIp ?? "unknown",
+      {
+        perIp: RATE_LIMIT_MAX,
+        global: GLOBAL_RATE_LIMIT_MAX,
+        windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
+      },
+    );
+  } catch (caught) {
+    // Fail open: a rate-limit store outage should not block legitimate uploads.
+    console.error("rate limit unavailable", context.awsRequestId, caught);
+  }
+
+  if (rateLimit !== null && !rateLimit.allowed) {
+    return error(
+      event,
+      429,
+      "RATE_LIMITED",
+      `Too many uploads. Try again in ${rateLimit.retryAfterSeconds} seconds.`,
+      undefined,
+      {
+        "Retry-After": String(rateLimit.retryAfterSeconds),
+        "X-RateLimit-Limit": String(rateLimit.limit),
+        "X-RateLimit-Remaining": "0",
+      },
+    );
+  }
+
+  const rateHeaders: Record<string, string> =
+    rateLimit === null
+      ? {}
+      : {
+          "X-RateLimit-Limit": String(rateLimit.limit),
+          "X-RateLimit-Remaining": String(rateLimit.remaining),
+        };
+
   let cleaned;
   try {
     cleaned = cleanCsv(body);
@@ -117,11 +166,16 @@ export async function handler(
     const existing = await findDatasetByHash(sha256);
     if (existing !== null) {
       console.log("upload reused", context.awsRequestId, existing.id);
-      return json(event, 200, {
-        reused: true,
-        coverage: coverageOf(existing),
-        dataset: existing,
-      });
+      return json(
+        event,
+        200,
+        {
+          reused: true,
+          coverage: coverageOf(existing),
+          dataset: existing,
+        },
+        rateHeaders,
+      );
     }
 
     const dataset = await insertDataset(filename, sha256, cleaned);
@@ -131,11 +185,16 @@ export async function handler(
       dataset.id,
       `${dataset.cleanRows} rows`,
     );
-    return json(event, 201, {
-      reused: false,
-      coverage: coverageOf(dataset),
-      dataset,
-    });
+    return json(
+      event,
+      201,
+      {
+        reused: false,
+        coverage: coverageOf(dataset),
+        dataset,
+      },
+      rateHeaders,
+    );
   } catch (caught) {
     console.error("upload failed", context.awsRequestId, caught);
     return error(
@@ -204,10 +263,11 @@ function json(
   event: FunctionUrlEvent,
   statusCode: number,
   payload: unknown,
+  extraHeaders: Record<string, string> = {},
 ): HttpResponse {
   return {
     statusCode,
-    headers: { ...JSON_HEADERS, ...corsHeaders(event) },
+    headers: { ...JSON_HEADERS, ...corsHeaders(event), ...extraHeaders },
     body: JSON.stringify(payload),
   };
 }
@@ -218,12 +278,23 @@ function error(
   code: string,
   message: string,
   requestId?: string,
+  extraHeaders: Record<string, string> = {},
 ): HttpResponse {
-  return json(event, statusCode, {
-    error: {
-      code,
-      message,
-      ...(requestId === undefined ? {} : { requestId }),
+  return json(
+    event,
+    statusCode,
+    {
+      error: {
+        code,
+        message,
+        ...(requestId === undefined ? {} : { requestId }),
+      },
     },
-  });
+    extraHeaders,
+  );
+}
+
+function parsePositiveInt(value: string | undefined, fallback: number): number {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }

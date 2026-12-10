@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import type { CleanResult } from "./types";
 
@@ -152,6 +152,69 @@ export async function insertDataset(
     throw new Error("Dataset insert returned no row");
   }
   return serializeDataset(inserted);
+}
+
+export interface RateLimitDecision {
+  allowed: boolean;
+  limit: number;
+  remaining: number;
+  retryAfterSeconds: number;
+}
+
+/**
+ * Fixed-window upload rate limit shared through Postgres. Two buckets are
+ * consumed atomically: one per source IP and one global. Raw IPs are hashed
+ * before storage.
+ */
+export async function consumeUploadRateLimit(
+  sourceIp: string,
+  options: { perIp: number; global: number; windowSeconds: number },
+): Promise<RateLimitDecision> {
+  const sql = getSql();
+  const ipKey = `ip:${createHash("sha256").update(sourceIp).digest("hex").slice(0, 24)}`;
+  const globalKey = "upload:global";
+  const windowStart = new Date(
+    Math.floor(Date.now() / 1000 / options.windowSeconds) *
+      options.windowSeconds *
+      1000,
+  );
+
+  const rows = (await sql`
+    insert into rate_limits (bucket_key, window_start, count)
+    values
+      (${ipKey}, ${windowStart.toISOString()}, 1),
+      (${globalKey}, ${windowStart.toISOString()}, 1)
+    on conflict (bucket_key, window_start)
+    do update set count = rate_limits.count + 1
+    returning bucket_key, count
+  `) as unknown as Array<{ bucket_key: string; count: number }>;
+
+  const ipCount = Number(
+    rows.find((row) => row.bucket_key === ipKey)?.count ?? 0,
+  );
+  const globalCount = Number(
+    rows.find((row) => row.bucket_key === globalKey)?.count ?? 0,
+  );
+
+  const allowed = ipCount <= options.perIp && globalCount <= options.global;
+  const limit = globalCount > options.global ? options.global : options.perIp;
+  const remaining = Math.max(
+    0,
+    Math.min(options.perIp - ipCount, options.global - globalCount),
+  );
+  const retryAfterSeconds = Math.max(
+    0,
+    Math.ceil(
+      windowStart.getTime() / 1000 + options.windowSeconds - Date.now() / 1000,
+    ),
+  );
+
+  // Keep the table bounded without adding a query to every upload.
+  if (Math.random() < 0.02) {
+    await sql`delete from rate_limits where window_start < now() - interval '1 day'`;
+  }
+
+  return { allowed, limit, remaining, retryAfterSeconds };
 }
 
 export function serializeDataset(row: DatasetRecord): ApiDataset {

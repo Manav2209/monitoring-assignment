@@ -233,9 +233,12 @@ Design choices:
 - **Dashboard links are random UUIDs, not access-controlled.** Anyone with a
   link can view that dataset. Hiding the list is not a security boundary; true
   privacy needs server-side ownership, which is auth/tenancy work.
-- The upload endpoint is public but capped (5 MB, 50k rows), validates the CSV,
-  and restricts CORS to configured origins. Those limit abuse; they do not
-  authenticate callers.
+- The upload endpoint is public but **rate-limited**: 10 uploads per 15 minutes
+  per source IP and 100 per 15 minutes globally, in a fixed window stored in
+  Postgres so it survives stateless Lambda invocations. It also caps requests
+  at 5 MB / 50k rows, validates the CSV, and restricts CORS to configured
+  origins. Those limit abuse; they do not authenticate callers. Source IPs are
+  hashed before storage.
 
 ---
 
@@ -257,6 +260,10 @@ Design choices:
   deliberate trade-off for not building auth or multi-tenancy.
 - **Latency is request latency**, so a failed check can still have a latency;
   nulls are excluded from percentiles rather than imputed.
+- **Upload rate limits:** 10 uploads / 15 minutes per source IP and 100 / 15
+  minutes globally, configurable through `RATE_LIMIT_MAX`,
+  `GLOBAL_RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW_SECONDS`. Blocked requests get
+  `429` and `Retry-After`.
 - **Free-tier only.** No auth, multi-tenancy or CI by design (explicitly out of
   scope).
 
@@ -387,6 +394,9 @@ not exists`).
   confirm the stored row counts and ranges.
 - **Incident cross-check:** detected incident clusters match the signal in
   `docs/dataset_incident_log.json`.
+- **Rate limit:** 11 rapid `POST`s from one IP → the 11th returns `429` with
+  `Retry-After`; the bucket is reset after the window (or by deleting the test
+  rows).
 - **Negative checks:** missing headers, empty file, oversized file, duplicate
   upload (idempotent), and conflicting service names.
 
@@ -402,10 +412,10 @@ not exists`).
   denominator) rather than only present checks.
 - **Cross-agent agreement checks** — if two agents disagree on a status for the
   same check point, flag it for review instead of picking one.
-- **Authentication and rate limiting** on the public upload endpoint (out of
-  scope for this exercise, but the first production concern), with server-side
-  ownership so uploads are private across devices rather than only hidden from
-  the landing-page list.
+- **Authentication** on the public upload endpoint (out of scope for this
+  exercise), with server-side ownership so uploads are private across devices
+  rather than only hidden from the landing-page list. Rate limiting is already
+  in place; a production deployment would move it to a WAF/edge layer as well.
 - **Playwright E2E tests** and visual regression coverage.
 - **Typed schema/migrations** (Drizzle) and partitioned `checks` for
   multi-year retention.

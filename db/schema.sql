@@ -47,3 +47,15 @@ create index if not exists checks_dataset_service_time_idx
 create index if not exists checks_dataset_failure_idx
   on checks (dataset_id, is_failure)
   where is_valid;
+
+-- Fixed-window rate limiting for the public upload endpoint. Stored in Postgres
+-- because Lambda execution environments are stateless and short-lived.
+create table if not exists rate_limits (
+  bucket_key text not null,
+  window_start timestamptz not null,
+  count integer not null default 0,
+  primary key (bucket_key, window_start)
+);
+
+create index if not exists rate_limits_window_idx
+  on rate_limits (window_start);

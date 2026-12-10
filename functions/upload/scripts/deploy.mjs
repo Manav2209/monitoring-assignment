@@ -83,6 +83,10 @@ async function main() {
     Variables: {
       DATABASE_URL: databaseUrl,
       ALLOWED_ORIGINS: allowedOrigins,
+      RATE_LIMIT_MAX: process.env.RATE_LIMIT_MAX ?? "10",
+      GLOBAL_RATE_LIMIT_MAX: process.env.GLOBAL_RATE_LIMIT_MAX ?? "100",
+      RATE_LIMIT_WINDOW_SECONDS:
+        process.env.RATE_LIMIT_WINDOW_SECONDS ?? "900",
     },
   });
   const environmentDir = mkdtempSync(join(tmpdir(), "sla-env-"));
