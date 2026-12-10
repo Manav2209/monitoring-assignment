@@ -10,7 +10,10 @@ import {
 } from "./store";
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const MAX_ROWS = 50_000;
+// Keep uploads inside the Neon HTTP transaction budget: the provided 30-day
+// file is ~15.6k raw rows, so 20k leaves headroom. Bigger files belong in an
+// async ingestion path (see the README's future-work notes).
+const MAX_ROWS = 20_000;
 const SLOT_MS = 15 * 60 * 1000;
 const RATE_LIMIT_MAX = parsePositiveInt(process.env.RATE_LIMIT_MAX, 10);
 const GLOBAL_RATE_LIMIT_MAX = parsePositiveInt(

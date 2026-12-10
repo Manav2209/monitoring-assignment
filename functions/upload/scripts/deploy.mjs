@@ -5,7 +5,13 @@
  * Required environment:
  *   DATABASE_URL       Neon Postgres connection string
  * Optional:
- *   ALLOWED_ORIGINS    Comma-separated browser origins (default "*")
+ *   ALLOWED_ORIGINS    Comma-separated browser origins (default "http://localhost:3000")
+ *   RATE_LIMIT_SALT    Salt for hashed rate-limit keys (generated and stored in .env if absent)
+ *   RATE_LIMIT_MAX     Uploads per IP per window (default 10)
+ *   GLOBAL_RATE_LIMIT_MAX  Global uploads per window (default 100)
+ *   RATE_LIMIT_WINDOW_SECONDS  Window length (default 900)
+ *   RESERVED_CONCURRENCY  Reserved Lambda concurrency (default 0 = disabled; the
+ *                      account's unreserved minimum must allow it)
  *   FUNCTION_NAME      Lambda name (default "sla-upload")
  *   LAMBDA_ROLE_NAME   IAM role name (default "sla-upload-lambda-role")
  *   AWS_REGION         Region (default "ap-south-1")
@@ -15,7 +21,15 @@
  *     npm run deploy
  */
 import { execFileSync, execSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +42,29 @@ const region =
   process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? "ap-south-1";
 const databaseUrl = process.env.DATABASE_URL;
 const allowedOrigins = process.env.ALLOWED_ORIGINS ?? "http://localhost:3000";
+const reservedConcurrency = Number.parseInt(
+  process.env.RESERVED_CONCURRENCY ?? "0",
+  10,
+);
+
+/**
+ * The salt keeps hashed rate-limit keys unguessable. Generate it once and
+ * persist it in .env (gitignored) so redeploys reuse the same buckets.
+ */
+function ensureRateLimitSalt() {
+  const existing = process.env.RATE_LIMIT_SALT;
+  if (existing) return existing;
+
+  const salt = randomBytes(16).toString("hex");
+  const envPath = join(functionRoot, ".env");
+  if (existsSync(envPath)) {
+    appendFileSync(envPath, `\nRATE_LIMIT_SALT=${salt}\n`);
+    console.log("Generated and stored RATE_LIMIT_SALT in .env");
+  }
+  return salt;
+}
+
+const rateLimitSalt = ensureRateLimitSalt();
 
 if (!databaseUrl) {
   console.error("DATABASE_URL is required.");
@@ -83,6 +120,7 @@ async function main() {
     Variables: {
       DATABASE_URL: databaseUrl,
       ALLOWED_ORIGINS: allowedOrigins,
+      RATE_LIMIT_SALT: rateLimitSalt,
       RATE_LIMIT_MAX: process.env.RATE_LIMIT_MAX ?? "10",
       GLOBAL_RATE_LIMIT_MAX: process.env.GLOBAL_RATE_LIMIT_MAX ?? "100",
       RATE_LIMIT_WINDOW_SECONDS:
@@ -192,6 +230,26 @@ async function main() {
       args.push("--function-url-auth-type", "NONE");
     }
     awsQuiet(args);
+  }
+
+  // A hard concurrency ceiling keeps a request flood from reaching Postgres:
+  // AWS throttles excess invocations natively before the handler runs.
+  if (Number.isFinite(reservedConcurrency) && reservedConcurrency > 0) {
+    const applied = awsQuiet([
+      "lambda",
+      "put-function-concurrency",
+      "--function-name",
+      functionName,
+      "--reserved-concurrent-executions",
+      String(reservedConcurrency),
+    ]);
+    if (applied) {
+      console.log(`Reserved concurrency: ${reservedConcurrency}`);
+    } else {
+      console.warn(
+        "Could not set reserved concurrency (requires lambda:PutFunctionConcurrency).",
+      );
+    }
   }
 
   console.log("");

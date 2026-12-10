@@ -239,9 +239,11 @@ Design choices:
 - The upload endpoint is public but **rate-limited**: 10 uploads per 15 minutes
   per source IP and 100 per 15 minutes globally, in a fixed window stored in
   Postgres so it survives stateless Lambda invocations. It also caps requests
-  at 5 MB / 50k rows, validates the CSV, and restricts CORS to configured
+  at 5 MB / 20k rows, validates the CSV, and restricts CORS to configured
   origins. Those limit abuse; they do not authenticate callers. Source IPs are
-  hashed before storage.
+  HMAC-hashed with a salt before storage. Reserved Lambda concurrency is
+  optional (`RESERVED_CONCURRENCY`) — this account's concurrency limit is too
+  low to enable it, so the global bucket is the flood backstop.
 
 ### Security review (2026-12-10)
 
@@ -252,11 +254,14 @@ Design choices:
 - **No client secrets:** `DATABASE_URL` is server-only; the built client chunks
   were scanned and contain no Neon host/credential. Git history was scanned for
   the connection string and no secret is committed (`.env` files are ignored).
-- **Headers:** `X-Content-Type-Options`, `X-Frame-Options: DENY`,
-  `Referrer-Policy`, `Permissions-Policy`; `X-Powered-By` disabled. Vercel adds
-  HSTS on the custom domain.
-- **Input/abuse:** 5 MB and 50k-row caps, required-column validation, CORS
-  allowlist, and the upload rate limit above.
+- **Headers:** `Content-Security-Policy` (self + the upload Lambda for
+  `connect-src`; inline scripts/styles allowed for Next), `X-Content-Type-Options`,
+  `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`;
+  `X-Powered-By` disabled. Vercel adds HSTS on the custom domain. `robots.txt`
+  disallows `/d/` and `/api/`.
+- **Input/abuse:** 5 MB and 20k-row caps, required-column validation, CORS
+  allowlist, the upload rate limit above, and a read rate limit on `/api/checks`
+  (300 requests / 15 minutes per source IP).
 - **Query bounds:** page offsets are capped at 10,000, so a crafted
   `?page=999999999` cannot force a huge Postgres offset.
 - **Concurrent identical uploads:** a unique-violation race is caught, briefly
@@ -265,9 +270,9 @@ Design choices:
   vulnerabilities** in both packages (csv-parse upgraded to 7.0.3; a PostCSS
   override pins 8.5.34 for Next's build tooling).
 - **Residual risks (documented, not fixed):** no authentication by scope;
-  dashboard URLs are shareable UUIDs; `/api/checks` is read-only but not
-  separately rate-limited; a distributed attack could exhaust the global upload
-  bucket. A production version would add auth/ownership and edge/WAF limits.
+  dashboard URLs are shareable UUIDs; a distributed flood can still hit the
+  global upload bucket or the reserved-concurrency ceiling. A production
+  version would add auth/ownership and edge/WAF limits.
 
 ---
 
@@ -292,7 +297,13 @@ Design choices:
 - **Upload rate limits:** 10 uploads / 15 minutes per source IP and 100 / 15
   minutes globally, configurable through `RATE_LIMIT_MAX`,
   `GLOBAL_RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW_SECONDS`. Blocked requests get
-  `429` and `Retry-After`.
+  `429` and `Retry-After`. Rate-limit keys are HMAC-hashed with
+  `RATE_LIMIT_SALT`. Reserved Lambda concurrency is optional
+  (`RESERVED_CONCURRENCY`); the account limit here is too low to enable it.
+- **Read rate limits:** `/api/checks` allows 300 requests / 15 minutes per
+  source IP (`READ_RATE_LIMIT_MAX`, `READ_RATE_LIMIT_WINDOW_SECONDS`).
+- **20k-row upload cap:** the synchronous Lambda path is sized for the provided
+  datasets with headroom; larger files belong in an async ingestion pipeline.
 - **Free-tier only.** No auth, multi-tenancy or CI by design (explicitly out of
   scope).
 

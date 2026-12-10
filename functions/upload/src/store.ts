@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import type { CleanResult } from "./types";
 
@@ -163,15 +163,19 @@ export interface RateLimitDecision {
 
 /**
  * Fixed-window upload rate limit shared through Postgres. Two buckets are
- * consumed atomically: one per source IP and one global. Raw IPs are hashed
- * before storage.
+ * consumed atomically: one per source IP and one global. Source IPs are
+ * HMAC-hashed with a salt before storage so the hash cannot be reversed.
  */
 export async function consumeUploadRateLimit(
   sourceIp: string,
   options: { perIp: number; global: number; windowSeconds: number },
 ): Promise<RateLimitDecision> {
   const sql = getSql();
-  const ipKey = `ip:${createHash("sha256").update(sourceIp).digest("hex").slice(0, 24)}`;
+  const salt = process.env.RATE_LIMIT_SALT ?? process.env.DATABASE_URL ?? "sla-lens";
+  const ipKey = `ip:${createHmac("sha256", salt)
+    .update(sourceIp)
+    .digest("hex")
+    .slice(0, 24)}`;
   const globalKey = "upload:global";
   const windowStart = new Date(
     Math.floor(Date.now() / 1000 / options.windowSeconds) *
