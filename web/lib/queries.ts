@@ -366,19 +366,7 @@ export async function getDashboardData(
     agents: stats.agents ?? [],
     logs: {
       total: Number(payload.total ?? 0),
-      rows: logRows.map((row) => ({
-        id: Number(row.id),
-        service_id: row.serviceId,
-        service_name: row.serviceName,
-        checked_at: row.checkedAt,
-        status_code: Number(row.statusCode),
-        latency_ms: nullableNumber(row.latencyMs),
-        agent: row.agent,
-        region: row.region,
-        is_failure: Boolean(row.isFailure),
-        is_valid: Boolean(row.isValid),
-        flags: row.flags ?? [],
-      })),
+      rows: logRows.map(mapCheckRow),
     },
   };
 
@@ -392,6 +380,108 @@ export async function getDashboardData(
   });
 
   return data;
+}
+
+export async function getChecksPage(
+  scope: Scope,
+  filters: { result: ResultFilter; agent?: string | null },
+  pageNumber: number,
+  pageSize: number,
+): Promise<LogPage> {
+  const params: unknown[] = [
+    scope.datasetId,
+    scope.from.toISOString(),
+    scope.to.toISOString(),
+  ];
+
+  let where = "dataset_id = $1 and checked_at >= $2 and checked_at < $3";
+  if (scope.serviceId) {
+    params.push(scope.serviceId);
+    where += ` and service_id = $${params.length}`;
+  }
+  if (filters.agent) {
+    params.push(filters.agent);
+    where += ` and agent = $${params.length}`;
+  }
+  if (filters.result === "success") {
+    where += " and is_valid and not is_failure";
+  } else if (filters.result === "failure") {
+    where += " and is_valid and is_failure";
+  } else if (filters.result === "invalid") {
+    where += " and not is_valid";
+  }
+
+  const safePage = Math.max(1, pageNumber);
+  params.push(pageSize);
+  const limitIndex = params.length;
+  params.push((safePage - 1) * pageSize);
+  const offsetIndex = params.length;
+
+  const rows = await query<{
+    total: number;
+    rows: CheckRowJson[] | string;
+  }>(
+    `
+    with filtered as (
+      select * from checks where ${where}
+    )
+    select
+      (select (count(*))::int from filtered) as total,
+      coalesce(
+        (
+          select json_agg(p order by p."checkedAt" desc, p."serviceId" asc)
+          from (
+            select
+              id,
+              service_id as "serviceId",
+              service_name as "serviceName",
+              to_char(
+                checked_at at time zone 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS"Z"'
+              ) as "checkedAt",
+              status_code as "statusCode",
+              latency_ms as "latencyMs",
+              agent,
+              region,
+              is_failure as "isFailure",
+              is_valid as "isValid",
+              flags
+            from filtered
+            order by checked_at desc, service_id asc
+            limit $${limitIndex} offset $${offsetIndex}
+          ) p
+        ),
+        '[]'::json
+      ) as rows
+    `,
+    params,
+  );
+
+  const payload = rows[0];
+  if (payload === undefined) {
+    return { rows: [], total: 0 };
+  }
+
+  return {
+    total: Number(payload.total ?? 0),
+    rows: asObject<CheckRowJson[]>(payload.rows).map(mapCheckRow),
+  };
+}
+
+function mapCheckRow(row: CheckRowJson): CheckRecord {
+  return {
+    id: Number(row.id),
+    service_id: row.serviceId,
+    service_name: row.serviceName,
+    checked_at: row.checkedAt,
+    status_code: Number(row.statusCode),
+    latency_ms: nullableNumber(row.latencyMs),
+    agent: row.agent,
+    region: row.region,
+    is_failure: Boolean(row.isFailure),
+    is_valid: Boolean(row.isValid),
+    flags: row.flags ?? [],
+  };
 }
 
 function parseDataset(row: DatasetRow): Dataset {

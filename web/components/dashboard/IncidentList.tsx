@@ -1,11 +1,20 @@
-import { formatDateTime, formatDuration } from "@/lib/format";
+"use client";
+
+import { useState } from "react";
+import { formatDateTime, formatDuration, formatNumber } from "@/lib/format";
 import type { Incident } from "@/lib/types";
 
-const MAX_VISIBLE = 8;
+const PAGE_SIZE = 6;
 
 export function IncidentList({ incidents }: { incidents: Incident[] }) {
-  const visible = incidents.slice(0, MAX_VISIBLE);
-  const remaining = incidents.length - visible.length;
+  const [page, setPage] = useState(1);
+
+  const pageCount = Math.max(1, Math.ceil(incidents.length / PAGE_SIZE));
+  const current = Math.min(Math.max(1, page), pageCount);
+  const start = (current - 1) * PAGE_SIZE;
+  const visible = incidents.slice(start, start + PAGE_SIZE);
+  const first = incidents.length === 0 ? 0 : start + 1;
+  const last = Math.min(start + PAGE_SIZE, incidents.length);
 
   return (
     <div className="border-t border-slate-200 px-5 py-5">
@@ -17,7 +26,8 @@ export function IncidentList({ incidents }: { incidents: Incident[] }) {
           </p>
         </div>
         <span className="text-xs text-slate-500">
-          {incidents.length} {incidents.length === 1 ? "incident" : "incidents"}
+          {formatNumber(incidents.length)}{" "}
+          {incidents.length === 1 ? "incident" : "incidents"}
         </span>
       </div>
 
@@ -45,7 +55,8 @@ export function IncidentList({ incidents }: { incidents: Incident[] }) {
               </p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                 <span>
-                  {incident.failures} failed {incident.failures === 1 ? "check" : "checks"}
+                  {incident.failures} failed{" "}
+                  {incident.failures === 1 ? "check" : "checks"}
                 </span>
                 <span aria-hidden="true">·</span>
                 {incident.statusCodes.map((code) => (
@@ -62,10 +73,34 @@ export function IncidentList({ incidents }: { incidents: Incident[] }) {
         </ul>
       )}
 
-      {remaining > 0 ? (
-        <p className="mt-3 text-xs text-slate-500">
-          {remaining} more {remaining === 1 ? "incident" : "incidents"} in this window.
-        </p>
+      {incidents.length > PAGE_SIZE ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <p className="text-xs text-slate-500">
+            Showing {formatNumber(first)}–{formatNumber(last)} of{" "}
+            {formatNumber(incidents.length)}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="button-secondary disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => setPage(current - 1)}
+              disabled={current <= 1}
+            >
+              Previous
+            </button>
+            <span className="text-xs tabular-nums text-slate-500">
+              Page {current} / {pageCount}
+            </span>
+            <button
+              type="button"
+              className="button-secondary disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => setPage(current + 1)}
+              disabled={current >= pageCount}
+            >
+              Next
+            </button>
+          </div>
+        </div>
       ) : null}
     </div>
   );

@@ -167,7 +167,8 @@ One page per dataset. The stats section is collapsible (state persisted in
 3. **Daily availability heatmap** — one cell per service per UTC day.
 4. **Status-code breakdown** — including the invalid `999` reading, clearly
    labelled.
-5. **Incident list** — start/end, duration, failed checks, status codes.
+5. **Incident list** — paginated 6 at a time, with start/end, duration, failed
+   checks and status codes.
 6. **Data-quality panel** — raw → clean rows, duplicates removed, invalid rows,
    missing/negative latency, normalised timestamps and units, rejected rows,
    grid coverage.
@@ -204,6 +205,12 @@ Design choices:
   `loading.tsx` gives an immediate skeleton on route changes.
 - The first view of a brand-new date range still costs one database round trip;
   the Apply button shows a pending state while it runs.
+- **Log pagination is client-side.** The table fetches `/api/checks` and updates
+  the URL with `history.replaceState`, so stats, heatmap, status counts and
+  incidents are not re-rendered for a page change. Incidents paginate in client
+  state (6 per page). Changing the date range or service still performs a server
+  render because the stats themselves must change; that is the intended
+  boundary between the two kinds of filters.
 - The client bundle is ~103 kB shared JS with no chart library; the heatmap and
   bars are CSS.
 - Local development is slower than production because the dev machine is far
