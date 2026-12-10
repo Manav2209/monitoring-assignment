@@ -224,6 +224,9 @@ npm run deploy:web   # Vercel production deploy
 - **Cross-agent agreement checks** — flag disagreements instead of picking one.
 - **Playwright E2E and visual regression tests.**
 
+A detailed scaling plan (capacity maths, phased architecture, what breaks
+first) is in [`docs/scaling.md`](docs/scaling.md).
+
 ---
 
 ## Repository layout
