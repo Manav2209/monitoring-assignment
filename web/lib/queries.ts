@@ -1,4 +1,5 @@
 import { query } from "./db";
+import { MAX_PAGE } from "./constants";
 import type {
   CheckRecord,
   DailyCell,
@@ -173,7 +174,7 @@ export async function getDashboardData(
   const logWhere =
     logClauses.length === 0 ? "" : `where ${logClauses.join(" and ")}`;
 
-  const safePage = Math.max(1, pageNumber);
+  const safePage = Math.min(Math.max(1, pageNumber), MAX_PAGE);
   params.push(pageSize);
   const limitIndex = params.length;
   params.push((safePage - 1) * pageSize);
@@ -411,7 +412,7 @@ export async function getChecksPage(
     where += " and not is_valid";
   }
 
-  const safePage = Math.max(1, pageNumber);
+  const safePage = Math.min(Math.max(1, pageNumber), MAX_PAGE);
   params.push(pageSize);
   const limitIndex = params.length;
   params.push((safePage - 1) * pageSize);

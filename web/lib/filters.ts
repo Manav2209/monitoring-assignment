@@ -1,4 +1,5 @@
 import { formatDate } from "./format";
+import { MAX_PAGE } from "./constants";
 import type {
   DashboardFilters,
   Dataset,
@@ -76,7 +77,10 @@ export function parseFilters(
     service,
     result,
     agent: single(searchParams.agent) ?? null,
-    page: Number.isFinite(pageNumber) && pageNumber > 0 ? pageNumber : 1,
+    page: Math.min(
+      Math.max(1, Number.isFinite(pageNumber) ? pageNumber : 1),
+      MAX_PAGE,
+    ),
     fromDate,
     toDate: toExclusive,
   };

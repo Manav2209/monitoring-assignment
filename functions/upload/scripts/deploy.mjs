@@ -27,7 +27,7 @@ const roleName = process.env.LAMBDA_ROLE_NAME ?? "sla-upload-lambda-role";
 const region =
   process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? "ap-south-1";
 const databaseUrl = process.env.DATABASE_URL;
-const allowedOrigins = process.env.ALLOWED_ORIGINS ?? "*";
+const allowedOrigins = process.env.ALLOWED_ORIGINS ?? "http://localhost:3000";
 
 if (!databaseUrl) {
   console.error("DATABASE_URL is required.");

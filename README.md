@@ -243,6 +243,32 @@ Design choices:
   origins. Those limit abuse; they do not authenticate callers. Source IPs are
   hashed before storage.
 
+### Security review (2026-12-10)
+
+- **SQL** is fully parameterised; no request value is interpolated into query
+  text. The only dynamic SQL fragments are fixed strings.
+- **XSS:** React escapes filenames, service names, flags and error messages. No
+  `dangerouslySetInnerHTML`; no user HTML is rendered.
+- **No client secrets:** `DATABASE_URL` is server-only; the built client chunks
+  were scanned and contain no Neon host/credential. Git history was scanned for
+  the connection string and no secret is committed (`.env` files are ignored).
+- **Headers:** `X-Content-Type-Options`, `X-Frame-Options: DENY`,
+  `Referrer-Policy`, `Permissions-Policy`; `X-Powered-By` disabled. Vercel adds
+  HSTS on the custom domain.
+- **Input/abuse:** 5 MB and 50k-row caps, required-column validation, CORS
+  allowlist, and the upload rate limit above.
+- **Query bounds:** page offsets are capped at 10,000, so a crafted
+  `?page=999999999` cannot force a huge Postgres offset.
+- **Concurrent identical uploads:** a unique-violation race is caught, briefly
+  retried, and returned as `reused: true` instead of a 500.
+- **Dependencies:** `npm audit --omit=dev` reports **0 production
+  vulnerabilities** in both packages (csv-parse upgraded to 7.0.3; a PostCSS
+  override pins 8.5.34 for Next's build tooling).
+- **Residual risks (documented, not fixed):** no authentication by scope;
+  dashboard URLs are shareable UUIDs; `/api/checks` is read-only but not
+  separately rate-limited; a distributed attack could exhaust the global upload
+  bucket. A production version would add auth/ownership and edge/WAF limits.
+
 ---
 
 ## Assumptions

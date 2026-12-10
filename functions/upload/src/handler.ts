@@ -196,6 +196,28 @@ export async function handler(
       rateHeaders,
     );
   } catch (caught) {
+    if (isUniqueViolation(caught)) {
+      // Two identical uploads can race between the hash lookup and the insert.
+      // The loser gets a unique violation; wait briefly and return the winner.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const existing = await findDatasetByHash(sha256);
+        if (existing !== null) {
+          console.log("upload reused after race", context.awsRequestId, existing.id);
+          return json(
+            event,
+            200,
+            {
+              reused: true,
+              coverage: coverageOf(existing),
+              dataset: existing,
+            },
+            rateHeaders,
+          );
+        }
+        await sleep(150);
+      }
+    }
+
     console.error("upload failed", context.awsRequestId, caught);
     return error(
       event,
@@ -238,7 +260,7 @@ function coverageOf(dataset: ApiDataset): number {
 }
 
 function corsHeaders(event: FunctionUrlEvent): Record<string, string> {
-  const configured = (process.env.ALLOWED_ORIGINS ?? "*")
+  const configured = (process.env.ALLOWED_ORIGINS ?? "http://localhost:3000")
     .split(",")
     .map((value) => value.trim())
     .filter((value) => value !== "");
@@ -297,4 +319,16 @@ function error(
 function parsePositiveInt(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function isUniqueViolation(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { code?: string }).code === "23505"
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

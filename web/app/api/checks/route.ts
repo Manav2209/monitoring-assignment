@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { LOG_PAGE_SIZE } from "@/lib/constants";
+import { LOG_PAGE_SIZE, MAX_PAGE } from "@/lib/constants";
 import { getChecksPage } from "@/lib/queries";
 import type { ResultFilter } from "@/lib/types";
 
@@ -36,7 +36,10 @@ export async function GET(request: NextRequest) {
     : "all";
 
   const requestedPage = Number.parseInt(searchParams.get("page") ?? "1", 10);
-  const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const page = Math.min(
+    Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1),
+    MAX_PAGE,
+  );
 
   try {
     const data = await getChecksPage(
