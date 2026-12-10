@@ -103,7 +103,6 @@ export function DeviceUploads() {
           <TableHeader>
             <TableRow>
               <TableHead className="pl-6">Dataset</TableHead>
-              <TableHead>Range</TableHead>
               <TableHead className="text-right">Checks</TableHead>
               <TableHead className="text-right">Services</TableHead>
               <TableHead>Uploaded</TableHead>
@@ -118,12 +117,10 @@ export function DeviceUploads() {
                     <span className="font-medium">{upload.filename}</span>
                     {index === 0 ? <Badge variant="secondary">latest</Badge> : null}
                   </div>
-                </TableCell>
-                <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                  {formatDate(upload.rangeStart)} → {formatDate(upload.rangeEnd)}
-                  <span className="ml-1 text-xs">
-                    ({daysBetween(upload.rangeStart, upload.rangeEnd)}d)
-                  </span>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {formatDate(upload.rangeStart)} → {formatDate(upload.rangeEnd)} ·{" "}
+                    {daysBetween(upload.rangeStart, upload.rangeEnd)}d
+                  </p>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {formatNumber(upload.cleanRows)}

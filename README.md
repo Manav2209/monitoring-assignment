@@ -8,11 +8,15 @@ latency and data quality in one dashboard.
 
 | Piece | URL |
 | --- | --- |
-| Dashboard / upload UI | `TODO — Vercel URL` |
-| Upload function (AWS Lambda) | `TODO — Function URL` |
+| Dashboard / upload UI | `TODO — Vercel deployment` |
+| Upload function (AWS Lambda) | `https://i45kb2rapbbkd5yjvdkrrhtf4q0ybxgx.lambda-url.ap-south-1.on.aws/` |
 | Database | Neon Postgres (private; no public dashboard URL) |
 
-**Last verified live:** TODO (date and time, UTC). If the free-tier deployment
+**Repository:** https://github.com/Manav2209/monitoring-assignment
+
+**Last verified live:** 2026-12-10 — the Lambda function URL answered `GET`,
+`OPTIONS` (CORS) and `POST` (idempotent fixture + a fresh 201 insert). The
+dashboard is still pending the Vercel deployment. If the free-tier deployment
 ever goes away, follow [Deploy](#deploy) — it takes about five minutes.
 
 ---
@@ -371,6 +375,10 @@ not exists`).
   through the real handler code path — 4,320 / 5,760 / 6,720 / 10,080 / 14,400
   stored rows, each with 100% grid coverage; re-uploading a fixture returned
   `reused: true` and inserted nothing.
+- **Live function checks (2026-12-10):** `GET /` → health JSON; `OPTIONS` with
+  `Origin: http://localhost:3000` → 204 + CORS headers; `POST` the 9-day fixture
+  → `200` with `reused: true`; `POST` a fresh CSV → `201`, 2 rows stored, `0.15 s`
+  converted to `150 ms`, then the smoke dataset was deleted.
 - **Dashboard checks:** single-day filter on the 9-day file returned 480
   readings; a two-day range returned 960; service + day returned 96 with
   91.667% availability; the invalid filter returned the single `999` row with

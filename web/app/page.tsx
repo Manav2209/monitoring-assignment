@@ -46,7 +46,7 @@ export default function HomePage() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <div id="upload" className="scroll-mt-20">
             <UploadForm />
           </div>
@@ -63,7 +63,7 @@ export default function HomePage() {
           </section>
         </div>
 
-        <aside className="space-y-4">
+        <aside className="min-w-0 space-y-4">
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-sm">What happens on upload</CardTitle>
