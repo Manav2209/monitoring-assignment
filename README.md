@@ -198,8 +198,12 @@ Design choices:
   immutable and every upload gets a new id, so a short cache (5 minutes) is
   safe; toggling back to a window you already viewed is instant.
 - Filter changes use client-side navigation (`router.push` inside
-  `useTransition`) rather than a full browser reload, and `loading.tsx` gives
-  an immediate skeleton on route changes.
+  `useTransition`) rather than a full browser reload. The day/range tabs are
+  prefetched and the client router cache is kept warm (`experimental.staleTimes`,
+  5 minutes), so switching modes is ~80–100 ms locally after the first load.
+  `loading.tsx` gives an immediate skeleton on route changes.
+- The first view of a brand-new date range still costs one database round trip;
+  the Apply button shows a pending state while it runs.
 - The client bundle is ~103 kB shared JS with no chart library; the heatmap and
   bars are CSS.
 - Local development is slower than production because the dev machine is far

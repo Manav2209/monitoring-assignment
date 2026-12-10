@@ -2,6 +2,7 @@ import Link from "next/link";
 import { buildQuery, type ParsedDashboardFilters } from "@/lib/filters";
 import {
   flagLabel,
+  formatDate,
   formatDateTime,
   formatMs,
   formatNumber,
@@ -9,6 +10,8 @@ import {
 } from "@/lib/format";
 import type { CheckRecord, Dataset } from "@/lib/types";
 import { LogFilters } from "./LogFilters";
+import { ModeTabs } from "./ModeTabs";
+import { PrefetchModes } from "./PrefetchModes";
 
 export const LOG_PAGE_SIZE = 50;
 
@@ -38,8 +41,8 @@ export function LogsSection({
   })}`;
   const rangeHref = `${base}?${buildQuery(filters, {
     mode: "range",
-    from: filters.from ?? formatDateValue(filters.fromDate),
-    to: filters.to ?? formatDateValue(new Date(filters.toDate.getTime() - 1)),
+    from: filters.from ?? formatDate(dataset.range_start),
+    to: filters.to ?? formatDate(dataset.range_end),
     page: 1,
   })}`;
 
@@ -59,28 +62,8 @@ export function LogsSection({
           </span>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Link
-            href={dayHref}
-            className={
-              filters.mode === "day"
-                ? "rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-                : "rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-            }
-          >
-            Single day
-          </Link>
-          <Link
-            href={rangeHref}
-            className={
-              filters.mode === "range"
-                ? "rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-                : "rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-            }
-          >
-            Date range
-          </Link>
-        </div>
+        <ModeTabs mode={filters.mode} dayHref={dayHref} rangeHref={rangeHref} />
+        <PrefetchModes urls={[dayHref, rangeHref]} />
 
         <LogFilters
           key={`${filters.mode}-${filters.date}-${filters.from}-${filters.to}-${filters.service}-${filters.result}-${filters.agent}`}
